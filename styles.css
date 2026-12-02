@@ -1,0 +1,72 @@
+/* ==========================================================================
+   FINVAULT — ESTILOS PERSONALIZADOS & COMPONENTES BASE
+   ========================================================================== */
+:root {
+  --bg-dark: #0F172A;
+  --text-light: #F8FAFC;
+  --glass-bg: rgba(30, 41, 59, 0.72);
+  --glass-border: rgba(148, 163, 184, 0.14);
+}
+
+body {
+  font-family: 'Poppins', sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-light);
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+}
+
+/* Inputs y selects estandarizados */
+.fv-input {
+  width: 100%;
+  background-color: #020617;
+  border: 1px solid #334155;
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: #FFFFFF;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.fv-input:focus {
+  border-color: #10B981;
+}
+
+.fv-input-sm {
+  width: 100%;
+  background-color: #020617;
+  border: 1px solid #334155;
+  border-radius: 0.75rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.75rem;
+  color: #FFFFFF;
+  outline: none;
+}
+
+.fv-input-sm:focus {
+  border-color: #10B981;
+}
+
+.fv-label {
+  display: block;
+  font-size: 0.75rem;
+  color: #CBD5E1;
+  margin-bottom: 0.25rem;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  cursor: pointer;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0F172A; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
