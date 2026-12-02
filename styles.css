@@ -70,3 +70,9 @@ input[type="month"]::-webkit-calendar-picker-indicator {
 ::-webkit-scrollbar-track { background: #0F172A; }
 ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+/* Ocultar el botón nativo de mostrar contraseña en Edge/Chrome para evitar duplicidad */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}

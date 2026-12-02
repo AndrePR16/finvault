@@ -138,6 +138,22 @@ async function logout() {
   location.reload();
 }
 
+function togglePasswordVisibility() {
+  const input = document.getElementById('login-password');
+  const btn = document.getElementById('toggle-password-btn');
+  const iconShow = document.getElementById('eye-icon-show');
+  const iconHide = document.getElementById('eye-icon-hide');
+
+  const isHidden = input.type === 'password';
+  input.type = isHidden ? 'text' : 'password';
+
+  iconShow.classList.toggle('hidden', isHidden);
+  iconHide.classList.toggle('hidden', !isHidden);
+  btn.setAttribute('aria-label', isHidden ? 'Ocultar contraseña' : 'Mostrar contraseña');
+  btn.setAttribute('aria-pressed', String(isHidden));
+  input.focus();
+}
+
 async function checkSession() {
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
@@ -150,6 +166,9 @@ async function checkSession() {
   } else {
     document.getElementById('auth-screen').classList.remove('hidden');
     document.getElementById('app-screen').classList.add('hidden');
+    document.getElementById('login-password').type = 'password';
+    document.getElementById('eye-icon-show')?.classList.remove('hidden');
+    document.getElementById('eye-icon-hide')?.classList.add('hidden');
   }
 }
 
