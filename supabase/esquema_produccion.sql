@@ -1,6 +1,6 @@
 -- ============================================================================
 -- FinVault · Estructura COMPLETA para una base nueva (producción)
--- Equivale a la base actual con los scripts 01 a 08 ya aplicados, pero vacía.
+-- Equivale a la base actual con los scripts 01 a 09 ya aplicados, pero vacía.
 -- Correr UNA vez en el proyecto Supabase NUEVO > SQL Editor > Run.
 -- No crea datos, salvo el perfil Superadmin del paso final (ver abajo).
 -- ============================================================================
@@ -21,7 +21,8 @@ create table public.perfiles (
   apellido      text not null,
   rol           text not null default 'Usuario' check (rol in ('Superadmin','Usuario')),
   activo        boolean not null default true,
-  created_at    timestamptz default now()
+  created_at    timestamptz default now(),
+  debe_cambiar_clave boolean not null default false
 );
 
 -- Ayudantes para las políticas (security definer: evitan recursión en perfiles)
@@ -246,7 +247,14 @@ begin
   update auth.users
      set encrypted_password = crypt(new_password, gen_salt('bf')), updated_at = now()
    where id = target_user_id;
+  update public.perfiles set debe_cambiar_clave = true where user_id = target_user_id;
 end;
+$$;
+
+-- El propio usuario apaga su marca de clave temporal después de cambiarla
+create or replace function public.marcar_clave_cambiada()
+returns void language sql security definer set search_path = public as $$
+  update public.perfiles set debe_cambiar_clave = false where user_id = auth.uid();
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -322,7 +330,7 @@ create policy "Borrar comprobantes autenticados" on storage.objects for delete t
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant execute on function public.es_superadmin(), public.es_usuario(),
-  public.admin_reset_user_password(uuid, text) to authenticated;
+  public.admin_reset_user_password(uuid, text), public.marcar_clave_cambiada() to authenticated;
 revoke all on all tables in schema public from anon;
 
 notify pgrst, 'reload schema';

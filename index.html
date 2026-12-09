@@ -15,7 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026120902" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026120903" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -76,10 +76,34 @@
           </div>
         </div>
         <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <p id="login-ok" class="text-xs text-emerald-500 hidden"></p>
         <button type="submit" class="w-full fv-btn-blue py-2.5">Ingresar</button>
       </form>
     </div>
   </section>
+
+  <!-- CAMBIO DE CLAVE OBLIGATORIO (usuario con clave temporal) -->
+  <div id="force-pass-modal" class="fv-modal hidden" role="dialog" aria-modal="true" aria-labelledby="force-pass-title">
+    <div class="fv-modal-box max-w-sm">
+      <div class="flex items-center gap-3 border-b border-slate-800 pb-3">
+        <div class="fv-logo w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm">FV</div>
+        <h3 id="force-pass-title" class="text-base font-bold text-white">Crea tu nueva contraseña</h3>
+      </div>
+      <p class="text-xs text-slate-400 mt-3">Ingresaste con una clave temporal. Por seguridad, crea tu propia contraseña para continuar.</p>
+      <form id="force-pass-form" class="space-y-3 mt-3">
+        <div>
+          <label class="fv-label" for="force-new-pass">Nueva contraseña (mín. 6)</label>
+          <input type="password" id="force-new-pass" minlength="6" required autocomplete="new-password" class="fv-input" />
+        </div>
+        <div>
+          <label class="fv-label" for="force-confirm-pass">Confirmar nueva contraseña</label>
+          <input type="password" id="force-confirm-pass" minlength="6" required autocomplete="new-password" class="fv-input" />
+        </div>
+        <p id="force-pass-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" id="force-pass-btn" class="w-full fv-btn-blue py-2.5">Guardar nueva contraseña</button>
+      </form>
+    </div>
+  </div>
 
   <!-- CONTENEDOR PRINCIPAL -->
   <section id="app-screen" class="hidden min-h-screen flex flex-col">
@@ -770,9 +794,14 @@
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="fv-label">Contraseña (mín. 6)</label>
-                  <input type="password" id="new-user-pass" minlength="6" required placeholder="••••••"
-                    class="fv-input" />
+                  <label class="fv-label">Clave temporal (mín. 6)</label>
+                  <div class="flex gap-1.5">
+                    <input type="text" id="new-user-pass" minlength="6" required placeholder="••••••" autocomplete="off"
+                      class="fv-input min-w-0" />
+                    <button type="button" onclick="generarClaveTemporal('new-user-pass')" title="Generar clave temporal"
+                      class="fv-btn-secondary px-2.5 shrink-0">🎲</button>
+                  </div>
+                  <p class="text-[11px] text-slate-400 mt-1">Al ingresar, el usuario deberá cambiarla.</p>
                 </div>
                 <div>
                   <label class="fv-label">Rol</label>
@@ -1276,9 +1305,14 @@
           </select>
         </div>
         <div>
-          <label class="fv-label">Restablecer Contraseña (opcional)</label>
-          <input type="password" id="edit-user-newpass" minlength="6" placeholder="Mínimo 6 caracteres..."
-            class="fv-input" />
+          <label class="fv-label">Restablecer con clave temporal (opcional)</label>
+          <div class="flex gap-1.5">
+            <input type="text" id="edit-user-newpass" minlength="6" placeholder="Mínimo 6 caracteres..." autocomplete="off"
+              class="fv-input min-w-0" />
+            <button type="button" onclick="generarClaveTemporal('edit-user-newpass')" title="Generar clave temporal"
+              class="fv-btn-secondary px-2.5 shrink-0">🎲</button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">El usuario deberá cambiarla al ingresar.</p>
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick="closeModal('edit-user-modal')" class="fv-btn-secondary">Cancelar</button>
@@ -1680,10 +1714,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026120902"></script>
+  <script src="assets/js/i18n.js?v=2026120903"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026120902"></script>
-  <script src="assets/js/app.js?v=2026120902"></script>
+  <script src="assets/js/config.js?v=2026120903"></script>
+  <script src="assets/js/app.js?v=2026120903"></script>
 </body>
 
 </html>

@@ -152,6 +152,7 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
   errEl.classList.add('hidden');
+  document.getElementById('login-ok')?.classList.add('hidden');
 
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) {
@@ -176,6 +177,13 @@ async function checkSession() {
     document.getElementById('app-screen').classList.remove('hidden');
 
     await loadUserProfile(session);
+    if (currentUserProfile?.debe_cambiar_clave) {
+      // Clave temporal: no se muestra la app hasta crear una contraseña propia
+      document.getElementById('app-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+      openForcePassModal();
+      return;
+    }
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
@@ -2989,7 +2997,7 @@ async function loadUsersList() {
       <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 gap-2">
         <div class="min-w-0">
           <p class="text-sm font-medium text-white truncate">${u.primer_nombre} ${u.apellido}</p>
-          <p class="text-[11px] text-slate-400 truncate">${u.email} • <span class="${u.rol === 'Superadmin' ? 'text-amber-400' : 'text-emerald-400'}">${u.rol}</span></p>
+          <p class="text-[11px] text-slate-400 truncate">${u.email} • <span class="${u.rol === 'Superadmin' ? 'text-amber-400' : 'text-emerald-400'}">${u.rol}</span>${u.debe_cambiar_clave ? ' • <span class="text-sky-400">Clave temporal</span>' : ''}</p>
         </div>
         <button type="button" onclick="openEditUserModal('${u.id}')"
           class="px-2.5 py-1 text-xs rounded-lg bg-slate-700 hover:bg-emerald-600/30 text-slate-200 hover:text-emerald-300 shrink-0">
@@ -3018,13 +3026,26 @@ document.getElementById('create-user-form')?.addEventListener('submit', async (e
     return;
   }
 
-  const { error: profileError } = await sb.from('perfiles').insert([{
+  const perfilNuevo = {
     user_id: signUpData?.user?.id || null,
     email,
     primer_nombre,
     apellido,
-    rol
-  }]);
+    rol,
+    debe_cambiar_clave: true
+  };
+  let { error: profileError } = await sb.from('perfiles').insert([perfilNuevo]);
+  if (profileError && /debe_cambiar_clave/.test(profileError.message || '')) {
+    // Script 09 aún no corrido: se crea el perfil sin la marca
+    delete perfilNuevo.debe_cambiar_clave;
+    ({ error: profileError } = await sb.from('perfiles').insert([perfilNuevo]));
+    if (!profileError) {
+      e.target.reset();
+      loadUsersList();
+      showNotifyModal('Usuario creado, pero para pedirle cambiar la clave al ingresar primero corre el script 09 en Supabase.', 'Advertencia', 'error');
+      return;
+    }
+  }
 
   if (profileError) {
     showNotifyModal('Error al guardar perfil: ' + profileError.message, 'Error', 'error');
@@ -3033,7 +3054,64 @@ document.getElementById('create-user-form')?.addEventListener('submit', async (e
 
   e.target.reset();
   loadUsersList();
-  showNotifyModal(`Usuario ${primer_nombre} ${apellido} creado correctamente.`, 'Usuario Creado');
+  showNotifyModal(`Usuario ${primer_nombre} ${apellido} creado correctamente. Clave temporal: ${password}`, 'Usuario Creado');
+});
+
+function generarClaveTemporal(inputId) {
+  // Sin caracteres que se confunden (0/O, 1/l/I)
+  const letras = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
+  const numeros = '23456789';
+  const todos = letras + numeros;
+  const r = new Uint32Array(10);
+  crypto.getRandomValues(r);
+  let clave = letras[r[0] % letras.length] + numeros[r[1] % numeros.length];
+  for (let i = 2; i < 10; i++) clave += todos[r[i] % todos.length];
+  const input = document.getElementById(inputId);
+  if (input) { input.value = clave; input.focus(); input.select(); }
+}
+
+function openForcePassModal() {
+  document.getElementById('force-pass-form')?.reset();
+  document.getElementById('force-pass-error')?.classList.add('hidden');
+  openModal('force-pass-modal');
+  setTimeout(() => document.getElementById('force-new-pass')?.focus(), 50);
+}
+
+document.getElementById('force-pass-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p1 = document.getElementById('force-new-pass').value;
+  const p2 = document.getElementById('force-confirm-pass').value;
+  const errEl = document.getElementById('force-pass-error');
+  const btn = document.getElementById('force-pass-btn');
+  const mostrarError = msg => { errEl.textContent = msg; errEl.classList.remove('hidden'); };
+  errEl.classList.add('hidden');
+
+  if (p1.length < 6) return mostrarError('La contraseña debe tener al menos 6 caracteres.');
+  if (p1 !== p2) return mostrarError('Las contraseñas no coinciden.');
+
+  btn.disabled = true;
+  try {
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) {
+      const igual = /different from the old|should be different/i.test(error.message || '');
+      return mostrarError(igual ? 'La nueva contraseña debe ser distinta a la clave temporal.'
+                                : 'No se pudo guardar la contraseña: ' + error.message);
+    }
+    const { error: rpcErr } = await sb.rpc('marcar_clave_cambiada');
+    if (rpcErr) return mostrarError('La contraseña se guardó, pero no se pudo completar el cambio: ' + rpcErr.message);
+
+    closeModal('force-pass-modal');
+    stopSessionTracking();
+    await sb.auth.signOut();
+    currentUserProfile = null;
+    await checkSession();
+    document.getElementById('login-password').value = '';
+    const ok = document.getElementById('login-ok');
+    if (ok) { ok.textContent = 'Contraseña actualizada. Ingresa con tu nueva contraseña.'; ok.classList.remove('hidden'); }
+    document.getElementById('login-password')?.focus();
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 function openEditUserModal(profileId) {
@@ -3077,7 +3155,9 @@ document.getElementById('edit-user-form')?.addEventListener('submit', async (e) 
 
   closeModal('edit-user-modal');
   loadUsersList();
-  showNotifyModal('Se editó el usuario correctamente.', 'Usuario Actualizado');
+  showNotifyModal(newPass
+    ? `Se editó el usuario correctamente. Clave temporal: ${newPass} (deberá cambiarla al ingresar).`
+    : 'Se editó el usuario correctamente.', 'Usuario Actualizado');
 });
 
 document.getElementById('change-pass-form')?.addEventListener('submit', async (e) => {
