@@ -901,3 +901,27 @@ fvAdd([
 fvAddPatterns([
   [/^🔗 Usa el saldo de (.+)$/, '🔗 Uses the balance of $1', '🔗 Usa o saldo de $1']
 ]);
+fvAdd([
+  ['Crea tu nueva contraseña', 'Create your new password', 'Crie sua nova senha'],
+  ['Ingresaste con una clave temporal. Por seguridad, crea tu propia contraseña para continuar.', 'You signed in with a temporary password. For security, create your own password to continue.', 'Você entrou com uma senha temporária. Por segurança, crie sua própria senha para continuar.'],
+  ['Nueva contraseña (mín. 6)', 'New password (min. 6)', 'Nova senha (mín. 6)'],
+  ['Confirmar nueva contraseña', 'Confirm new password', 'Confirmar nova senha'],
+  ['Guardar nueva contraseña', 'Save new password', 'Salvar nova senha'],
+  ['La contraseña debe tener al menos 6 caracteres.', 'The password must be at least 6 characters long.', 'A senha deve ter pelo menos 6 caracteres.'],
+  ['Las contraseñas no coinciden.', 'Passwords do not match.', 'As senhas não coincidem.'],
+  ['La nueva contraseña debe ser distinta a la clave temporal.', 'The new password must be different from the temporary one.', 'A nova senha deve ser diferente da senha temporária.'],
+  ['Contraseña actualizada. Ingresa con tu nueva contraseña.', 'Password updated. Sign in with your new password.', 'Senha atualizada. Entre com sua nova senha.'],
+  ['Clave temporal (mín. 6)', 'Temporary password (min. 6)', 'Senha temporária (mín. 6)'],
+  ['Clave temporal', 'Temporary password', 'Senha temporária'],
+  ['Generar clave temporal', 'Generate temporary password', 'Gerar senha temporária'],
+  ['Al ingresar, el usuario deberá cambiarla.', 'The user will have to change it when signing in.', 'Ao entrar, o usuário deverá alterá-la.'],
+  ['El usuario deberá cambiarla al ingresar.', 'The user will have to change it when signing in.', 'O usuário deverá alterá-la ao entrar.'],
+  ['Restablecer con clave temporal (opcional)', 'Reset with temporary password (optional)', 'Redefinir com senha temporária (opcional)'],
+  ['Usuario creado, pero para pedirle cambiar la clave al ingresar primero corre el script 09 en Supabase.', 'User created, but to require a password change at sign-in, first run script 09 in Supabase.', 'Usuário criado, mas para exigir a troca de senha ao entrar, primeiro execute o script 09 no Supabase.']
+]);
+fvAddPatterns([
+  [/^Usuario (.+) creado correctamente\. Clave temporal: (\S+)$/, 'User $1 created. Temporary password: $2', 'Usuário $1 criado. Senha temporária: $2'],
+  [/^Se editó el usuario correctamente\. Clave temporal: (\S+) \(deberá cambiarla al ingresar\)\.$/, 'The user was updated. Temporary password: $1 (must be changed at sign-in).', 'O usuário foi editado. Senha temporária: $1 (deverá ser alterada ao entrar).'],
+  [/^No se pudo guardar la contraseña: (.+)$/, 'Could not save the password: $1', 'Não foi possível salvar a senha: $1'],
+  [/^La contraseña se guardó, pero no se pudo completar el cambio: (.+)$/, 'The password was saved, but the change could not be completed: $1', 'A senha foi salva, mas não foi possível concluir a alteração: $1']
+]);
