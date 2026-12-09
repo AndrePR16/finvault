@@ -156,7 +156,10 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
 
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) {
-    errEl.textContent = 'Correo o contraseña incorrectos.';
+    const sinConfirmar = error.code === 'email_not_confirmed' || /not confirmed/i.test(error.message || '');
+    errEl.textContent = sinConfirmar
+      ? 'Tu correo aún no está confirmado. Pide al administrador que active tu cuenta.'
+      : 'Correo o contraseña incorrectos.';
     errEl.classList.remove('hidden');
     return;
   }
@@ -173,17 +176,16 @@ async function logout() {
 async function checkSession() {
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
-    document.getElementById('auth-screen').classList.add('hidden');
-    document.getElementById('app-screen').classList.remove('hidden');
-
+    // Primero se lee el perfil: si tiene clave temporal, la app nunca se muestra
     await loadUserProfile(session);
     if (currentUserProfile?.debe_cambiar_clave) {
-      // Clave temporal: no se muestra la app hasta crear una contraseña propia
       document.getElementById('app-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.remove('hidden');
       openForcePassModal();
       return;
     }
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('app-screen').classList.remove('hidden');
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
@@ -3070,8 +3072,67 @@ function generarClaveTemporal(inputId) {
   if (input) { input.value = clave; input.focus(); input.select(); }
 }
 
+// Reglas de contraseña: mínimo 8, una mayúscula y un carácter especial
+function reglasClave(p1, p2) {
+  return {
+    largo: p1.length >= 8,
+    mayus: /[A-ZÁÉÍÓÚÑ]/.test(p1),
+    especial: /[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ\s]/.test(p1),
+    igual: p1.length > 0 && p1 === p2
+  };
+}
+
+function actualizarReglasClave(pref) {
+  const p1 = document.getElementById(pref + '-new-pass')?.value || '';
+  const p2 = document.getElementById(pref + '-confirm-pass')?.value || '';
+  const r = reglasClave(p1, p2);
+  document.querySelectorAll(`#${pref}-reglas li`).forEach(li => {
+    li.classList.toggle('ok', !!r[li.dataset.regla]);
+  });
+}
+
+function validarClaveNueva(p1, p2) {
+  const r = reglasClave(p1, p2);
+  if (!r.largo) return 'La contraseña debe tener al menos 8 caracteres.';
+  if (!r.mayus) return 'La contraseña debe tener al menos una letra mayúscula.';
+  if (!r.especial) return 'La contraseña debe tener al menos un carácter especial (. $ # @ ! % & *).';
+  if (!r.igual) return 'Las contraseñas no coinciden.';
+  return '';
+}
+
+function togglePassField(inputId, btn) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const mostrar = input.type === 'password';
+  input.type = mostrar ? 'text' : 'password';
+  btn.querySelector('.fv-eye-show')?.classList.toggle('hidden', mostrar);
+  btn.querySelector('.fv-eye-hide')?.classList.toggle('hidden', !mostrar);
+  btn.setAttribute('aria-pressed', String(mostrar));
+  input.focus();
+}
+
+function reiniciarCamposClave(pref) {
+  document.querySelectorAll(`#${pref}-new-pass, #${pref}-confirm-pass`).forEach(i => { i.type = 'password'; });
+  document.querySelectorAll(`#${pref}-new-pass + .fv-eye, #${pref}-confirm-pass + .fv-eye`).forEach(b => {
+    b.querySelector('.fv-eye-show')?.classList.remove('hidden');
+    b.querySelector('.fv-eye-hide')?.classList.add('hidden');
+    b.setAttribute('aria-pressed', 'false');
+  });
+  actualizarReglasClave(pref);
+}
+
+async function cancelarCambioClave() {
+  closeModal('force-pass-modal');
+  stopSessionTracking();
+  await sb.auth.signOut();
+  currentUserProfile = null;
+  await checkSession();
+  document.getElementById('login-password').value = '';
+}
+
 function openForcePassModal() {
   document.getElementById('force-pass-form')?.reset();
+  reiniciarCamposClave('force');
   document.getElementById('force-pass-error')?.classList.add('hidden');
   openModal('force-pass-modal');
   setTimeout(() => document.getElementById('force-new-pass')?.focus(), 50);
@@ -3086,8 +3147,8 @@ document.getElementById('force-pass-form')?.addEventListener('submit', async (e)
   const mostrarError = msg => { errEl.textContent = msg; errEl.classList.remove('hidden'); };
   errEl.classList.add('hidden');
 
-  if (p1.length < 6) return mostrarError('La contraseña debe tener al menos 6 caracteres.');
-  if (p1 !== p2) return mostrarError('Las contraseñas no coinciden.');
+  const problema = validarClaveNueva(p1, p2);
+  if (problema) return mostrarError(problema);
 
   btn.disabled = true;
   try {
@@ -3164,8 +3225,9 @@ document.getElementById('change-pass-form')?.addEventListener('submit', async (e
   e.preventDefault();
   const p1 = document.getElementById('my-new-pass').value;
   const p2 = document.getElementById('my-confirm-pass').value;
-  if (p1 !== p2) {
-    showNotifyModal('Las contraseñas no coinciden.', 'Validación', 'error');
+  const problema = validarClaveNueva(p1, p2);
+  if (problema) {
+    showNotifyModal(problema, 'Validación', 'error');
     return;
   }
   const { error } = await sb.auth.updateUser({ password: p1 });
@@ -3174,6 +3236,7 @@ document.getElementById('change-pass-form')?.addEventListener('submit', async (e
     return;
   }
   e.target.reset();
+  reiniciarCamposClave('my');
   closeModal('change-pass-modal');
   showNotifyModal('Tu contraseña se ha actualizado correctamente.', 'Contraseña Actualizada');
 });

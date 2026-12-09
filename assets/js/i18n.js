@@ -925,3 +925,15 @@ fvAddPatterns([
   [/^No se pudo guardar la contraseña: (.+)$/, 'Could not save the password: $1', 'Não foi possível salvar a senha: $1'],
   [/^La contraseña se guardó, pero no se pudo completar el cambio: (.+)$/, 'The password was saved, but the change could not be completed: $1', 'A senha foi salva, mas não foi possível concluir a alteração: $1']
 ]);
+fvAdd([
+  ['Nueva contraseña', 'New password', 'Nova senha'],
+  ['Mínimo 8 caracteres', 'At least 8 characters', 'Mínimo de 8 caracteres'],
+  ['Al menos una letra mayúscula', 'At least one uppercase letter', 'Pelo menos uma letra maiúscula'],
+  ['Al menos un carácter especial (. $ # @ ! % & * …)', 'At least one special character (. $ # @ ! % & * …)', 'Pelo menos um caractere especial (. $ # @ ! % & * …)'],
+  ['Ambas contraseñas coinciden', 'Both passwords match', 'As duas senhas coincidem'],
+  ['La contraseña debe tener al menos 8 caracteres.', 'The password must be at least 8 characters long.', 'A senha deve ter pelo menos 8 caracteres.'],
+  ['La contraseña debe tener al menos una letra mayúscula.', 'The password must include at least one uppercase letter.', 'A senha deve ter pelo menos uma letra maiúscula.'],
+  ['La contraseña debe tener al menos un carácter especial (. $ # @ ! % & *).', 'The password must include at least one special character (. $ # @ ! % & *).', 'A senha deve ter pelo menos um caractere especial (. $ # @ ! % & *).'],
+  ['Tu correo aún no está confirmado. Pide al administrador que active tu cuenta.', 'Your email is not confirmed yet. Ask the administrator to activate your account.', 'Seu e-mail ainda não foi confirmado. Peça ao administrador para ativar sua conta.'],
+  ['Mostrar contraseña', 'Show password', 'Mostrar senha']
+]);
