@@ -1,0 +1,903 @@
+// ============================================================================
+// FinVault · Idioma y moneda
+// El español es el texto original de la app. Para inglés y portugués, los
+// textos se traducen al mostrarse (diccionario + frases con datos variables).
+// La moneda solo cambia el símbolo que se muestra: no convierte montos.
+// Los datos guardados en Supabase (categorías, etc.) siguen en español.
+// ============================================================================
+const FV_LANGS = {
+  es: { nombre: 'Español', locale: 'es-PE' },
+  en: { nombre: 'English', locale: 'en-US' },
+  pt: { nombre: 'Português', locale: 'pt-BR' }
+};
+
+const FV_MONEDAS = {
+  PEN: { simbolo: 'S/', nombre: { es: 'Sol peruano', en: 'Peruvian sol', pt: 'Sol peruano' } },
+  USD: { simbolo: 'US$', nombre: { es: 'Dólar estadounidense', en: 'US dollar', pt: 'Dólar americano' } },
+  EUR: { simbolo: '€', nombre: { es: 'Euro', en: 'Euro', pt: 'Euro' } },
+  BRL: { simbolo: 'R$', nombre: { es: 'Real brasileño', en: 'Brazilian real', pt: 'Real' } },
+  MXN: { simbolo: '$', nombre: { es: 'Peso mexicano', en: 'Mexican peso', pt: 'Peso mexicano' } },
+  COP: { simbolo: '$', nombre: { es: 'Peso colombiano', en: 'Colombian peso', pt: 'Peso colombiano' } },
+  CLP: { simbolo: '$', nombre: { es: 'Peso chileno', en: 'Chilean peso', pt: 'Peso chileno' } },
+  ARS: { simbolo: '$', nombre: { es: 'Peso argentino', en: 'Argentine peso', pt: 'Peso argentino' } },
+  BOB: { simbolo: 'Bs', nombre: { es: 'Boliviano', en: 'Boliviano', pt: 'Boliviano' } },
+  GBP: { simbolo: '£', nombre: { es: 'Libra esterlina', en: 'Pound sterling', pt: 'Libra esterlina' } }
+};
+
+function fvDetectLang() {
+  const guardado = localStorage.getItem('fv-lang');
+  if (FV_LANGS[guardado]) return guardado;
+  const nav = (navigator.language || 'es').slice(0, 2).toLowerCase();
+  return FV_LANGS[nav] ? nav : 'es';
+}
+
+const FV_LANG = fvDetectLang();
+const FV_MONEDA = FV_MONEDAS[localStorage.getItem('fv-currency')] ? localStorage.getItem('fv-currency') : 'PEN';
+const FV_SIMBOLO = FV_MONEDAS[FV_MONEDA].simbolo;
+const FV_LOCALE = FV_LANGS[FV_LANG].locale;
+document.documentElement.lang = FV_LANG;
+
+// Cambiar idioma o moneda recarga la página para que todo se vuelva a dibujar.
+function setFvLang(lang) {
+  if (!FV_LANGS[lang] || lang === FV_LANG) return;
+  localStorage.setItem('fv-lang', lang);
+  location.reload();
+}
+
+function setFvMoneda(code) {
+  if (!FV_MONEDAS[code] || code === FV_MONEDA) return;
+  localStorage.setItem('fv-currency', code);
+  location.reload();
+}
+
+// --- Traducción ---
+const FV_DICT = {}; // 'texto en español' -> { en, pt }
+function fvAdd(lista) {
+  lista.forEach(([es, en, pt]) => { FV_DICT[es] = { en, pt }; });
+}
+
+const FV_PATTERNS = []; // [regex sobre el texto en español, en, pt] (en/pt: texto con $1.. o función)
+function fvAddPatterns(lista) {
+  lista.forEach(([re, en, pt]) => FV_PATTERNS.push({ re, en, pt }));
+}
+
+const FV_LETRA = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/;
+
+function fvBuscar(core, profundidad = 0) {
+  const e = FV_DICT[core];
+  if (e && e[FV_LANG] != null) return e[FV_LANG];
+  const dividido = fvDividir(core, profundidad);
+  if (dividido != null) return dividido;
+  for (const p of FV_PATTERNS) {
+    const m = core.match(p.re);
+    if (!m) continue;
+    const rep = p[FV_LANG];
+    if (rep == null) continue;
+    const r = typeof rep === 'function' ? rep(...m) : core.replace(p.re, rep);
+    if (r != null) return r;
+  }
+  return null;
+}
+
+// Frases con separadores ("2026-12-01 • Yape • Por:"): se traduce cada parte.
+function fvDividir(core, profundidad) {
+  if (profundidad >= 2 || !/\s[•·→]\s|\s[•·]$|^[•·]\s/.test(core)) return null;
+  let cambio = false;
+  const partes = core.split(/(\s*[•·→]\s*)/).map((parte, i) => {
+    if (i % 2 || !parte) return parte;
+    const tr = fvTraducirParte(parte, profundidad + 1);
+    if (tr !== parte) cambio = true;
+    return tr;
+  });
+  return cambio ? partes.join('') : null;
+}
+
+// Traduce un pedazo, probando también sin adornos al inicio/fin.
+function fvTraducirParte(core, profundidad = 0) {
+  let r = fvBuscar(core, profundidad);
+  if (r != null) return r;
+  const ini = core.match(/^[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ¿¡"“]*/)[0];
+  const resto = core.slice(ini.length);
+  const fin = resto.match(/[\s•·|:;,✓✕🎉\uFE0F]*$/u)[0];
+  const medio = resto.slice(0, resto.length - fin.length);
+  if ((ini || fin) && medio) {
+    const inner = fvBuscar(medio, profundidad);
+    if (inner != null) return ini + inner + fin;
+  }
+  return core;
+}
+
+// Para usar dentro de los patrones: traduce un dato si se conoce, si no lo deja igual.
+function tx_(s) { return fvTraducirParte(s, 1); }
+
+// Traduce una frase completa. Devuelve el mismo texto si no la conoce.
+function fvTraducir(texto) {
+  if (FV_LANG === 'es' || !texto || !FV_LETRA.test(texto)) return texto;
+  const lead = texto.match(/^\s*/)[0];
+  const trail = texto.match(/\s*$/)[0];
+  const core = texto.trim().replace(/\s+/g, ' ');
+  const r = fvTraducirParte(core);
+  return r === core ? texto : lead + r + trail;
+}
+
+function fvMonedaTexto(texto) {
+  return FV_SIMBOLO === 'S/' || !texto || texto.indexOf('S/') < 0 ? texto : texto.replace(/S\//g, FV_SIMBOLO);
+}
+
+// t(): para textos que arma el código (gráficos, Excel, mensajes).
+function t(texto, params) {
+  let r = fvMonedaTexto(fvTraducir(texto));
+  if (params) r = r.replace(/\{(\w+)\}/g, (_, k) => (params[k] ?? ''));
+  return r;
+}
+
+// --- Traducción automática de la pantalla ---
+const FV_ATRIBUTOS = ['placeholder', 'title', 'aria-label'];
+const FV_ACTIVO = FV_LANG !== 'es' || FV_SIMBOLO !== 'S/';
+
+function fvTraducirNodo(nodo) {
+  if (nodo.nodeType === 3) {
+    const p = nodo.parentNode;
+    if (!p || p.nodeName === 'SCRIPT' || p.nodeName === 'STYLE' || p.nodeName === 'TEXTAREA') return;
+    if (p.closest && p.closest('[data-no-i18n]')) return;
+    const v = nodo.nodeValue;
+    const n = fvMonedaTexto(fvTraducir(v));
+    if (n !== v) nodo.nodeValue = n;
+    else if (window.FV_DEBUG_MISS && FV_LETRA.test(v) && !nodo.__fvHecho) window.FV_DEBUG_MISS.add(v.trim().replace(/\s+/g, ' '));
+    if (window.FV_DEBUG_MISS) nodo.__fvHecho = true;
+    return;
+  }
+  if (nodo.nodeType !== 1) return;
+  if (nodo.hasAttribute('data-no-i18n')) return;
+  FV_ATRIBUTOS.forEach(a => {
+    const v = nodo.getAttribute(a);
+    if (v) {
+      const n = fvMonedaTexto(fvTraducir(v));
+      if (n !== v) nodo.setAttribute(a, n);
+    }
+  });
+  if (nodo.nodeName === 'OPTGROUP' && nodo.label) {
+    const n = fvTraducir(nodo.label);
+    if (n !== nodo.label) nodo.label = n;
+  }
+  for (let c = nodo.firstChild; c; c = c.nextSibling) fvTraducirNodo(c);
+}
+
+function fvIniciarTraduccion() {
+  if (!FV_ACTIVO) return;
+  document.title = t(document.title);
+  fvTraducirNodo(document.body);
+  new MutationObserver(muts => {
+    muts.forEach(m => {
+      if (m.type === 'childList') m.addedNodes.forEach(fvTraducirNodo);
+      else if (m.type === 'characterData') fvTraducirNodo(m.target);
+      else if (m.type === 'attributes') fvAtributo(m.target, m.attributeName);
+    });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: FV_ATRIBUTOS.concat(['label']) });
+}
+
+function fvAtributo(el, a) {
+  if (a === 'label') {
+    if (el.nodeName !== 'OPTGROUP') return;
+    const n = fvTraducir(el.label);
+    if (n !== el.label) el.label = n;
+    return;
+  }
+  const v = el.getAttribute(a);
+  if (!v) return;
+  const n = fvMonedaTexto(fvTraducir(v));
+  if (n !== v) el.setAttribute(a, n);
+}
+
+// --- Menú de idioma y moneda ---
+function fvLlenarPreferencias() {
+  const selL = document.getElementById('pref-lang');
+  const selM = document.getElementById('pref-moneda');
+  if (selL) {
+    selL.innerHTML = Object.entries(FV_LANGS).map(([k, v]) => `<option value="${k}">${v.nombre}</option>`).join('');
+    selL.value = FV_LANG;
+  }
+  if (selM) {
+    selM.innerHTML = Object.entries(FV_MONEDAS).map(([k, v]) => `<option value="${k}">${v.simbolo} · ${v.nombre[FV_LANG]} (${k})</option>`).join('');
+    selM.value = FV_MONEDA;
+  }
+  const btn = document.getElementById('pref-btn-label');
+  if (btn) btn.textContent = `${FV_LANG.toUpperCase()} · ${FV_SIMBOLO}`;
+}
+
+function togglePrefMenu(e) {
+  e?.stopPropagation();
+  document.getElementById('pref-menu')?.classList.toggle('hidden');
+}
+
+document.addEventListener('click', e => {
+  const menu = document.getElementById('pref-menu');
+  if (menu && !menu.classList.contains('hidden') && !e.target.closest('#pref-menu') && !e.target.closest('#pref-btn')) {
+    menu.classList.add('hidden');
+  }
+});
+// --- Pantallas, menús y formularios ---
+fvAdd([
+  ['FinVault • Gestión Financiera', 'FinVault • Financial Management', 'FinVault • Gestão Financeira'],
+  ['Control Financiero & Patrimonio', 'Financial Control & Net Worth', 'Controle Financeiro & Patrimônio'],
+  ['Correo electrónico', 'Email', 'E-mail'],
+  ['Contraseña', 'Password', 'Senha'],
+  ['Ingresar', 'Sign in', 'Entrar'],
+  ['Usuario', 'User', 'Usuário'],
+  ['Clave', 'Password', 'Senha'],
+  ['Salir', 'Log out', 'Sair'],
+  ['Resumen y Reportes', 'Summary & Reports', 'Resumo e Relatórios'],
+  ['Registrar Movimiento', 'Record Transaction', 'Registrar Movimentação'],
+  ['Tarjetas y Cuentas', 'Cards & Accounts', 'Cartões e Contas'],
+  ['Presupuestos', 'Budgets', 'Orçamentos'],
+  ['Metas de Ahorro', 'Savings Goals', 'Metas de Economia'],
+  ['Lo que me deben', 'Money Owed to Me', 'O que me devem'],
+  ['Pagos Recurrentes y Deudas', 'Recurring Payments & Debts', 'Pagamentos Recorrentes e Dívidas'],
+  ['Bóveda de Garantías & Equipamiento', 'Warranty & Equipment Vault', 'Cofre de Garantias & Equipamentos'],
+  ['Mantenimiento de Usuarios', 'User Management', 'Gestão de Usuários'],
+  ['Sesión activa', 'Active session', 'Sessão ativa'],
+  ['Cambiar Clave', 'Change Password', 'Alterar Senha'],
+  ['Cerrar Sesión', 'Log Out', 'Encerrar Sessão'],
+  ['Panorama financiero consolidado del periodo seleccionado', 'Consolidated financial overview for the selected period', 'Panorama financeiro consolidado do período selecionado'],
+  ['Guardar', 'Save', 'Salvar'],
+  ['Editar', 'Edit', 'Editar'],
+  ['Ingresos del Mes', 'Income This Month', 'Receitas do Mês'],
+  ['Egresos / Gastos del Mes', 'Expenses This Month', 'Despesas do Mês'],
+  ['Balance Disponible Real', 'Real Available Balance', 'Saldo Disponível Real'],
+  ['Gastos Hormiga', 'Small Expenses', 'Gastos Formiga'],
+  ['Gastado hoy', 'Spent today', 'Gasto hoje'],
+  ['Esta semana', 'This week', 'Esta semana'],
+  ['Promedio diario', 'Daily average', 'Média diária'],
+  ['Promedio semanal', 'Weekly average', 'Média semanal'],
+  ['Próximos pagos', 'Upcoming payments', 'Próximos pagamentos'],
+  ['Presupuestos del mes', 'This month\'s budgets', 'Orçamentos do mês'],
+  ['Ver todos', 'View all', 'Ver todos'],
+  ['Egresos por Categoría', 'Expenses by Category', 'Despesas por Categoria'],
+  ['Distribución de Gastos', 'Spending Breakdown', 'Distribuição de Gastos'],
+  ['Tipos de Ingresos', 'Income Types', 'Tipos de Receita'],
+  ['Gasto por cuenta / tarjeta', 'Spending by account / card', 'Gasto por conta / cartão'],
+  ['Gasto por día', 'Spending by day', 'Gasto por dia'],
+  ['Historial Consolidado (Movimientos, Recurrentes y Cuotas)', 'Consolidated History (Transactions, Recurring & Installments)', 'Histórico Consolidado (Movimentações, Recorrentes e Parcelas)'],
+  ['Todos los orígenes', 'All sources', 'Todas as origens'],
+  ['Movimientos', 'Transactions', 'Movimentações'],
+  ['Movimiento', 'Transaction', 'Movimentação'],
+  ['Pagos Recurrentes', 'Recurring Payments', 'Pagamentos Recorrentes'],
+  ['Recurrente', 'Recurring', 'Recorrente'],
+  ['Cuotas / Deudas', 'Installments / Debts', 'Parcelas / Dívidas'],
+  ['Deuda', 'Debt', 'Dívida'],
+  ['Mostrar', 'Show', 'Mostrar'],
+  ['Exportar Excel', 'Export to Excel', 'Exportar Excel'],
+  ['Anterior', 'Previous', 'Anterior'],
+  ['Siguiente', 'Next', 'Próxima'],
+  ['Control diario de ingresos y egresos con detalle de compra y sustento', 'Daily tracking of income and expenses with purchase details and receipts', 'Controle diário de receitas e despesas com detalhes da compra e comprovantes'],
+  ['Tipo', 'Type', 'Tipo'],
+  ['Todos', 'All', 'Todos'],
+  ['Todas', 'All', 'Todas'],
+  ['Egreso', 'Expense', 'Despesa'],
+  ['Ingreso', 'Income', 'Receita'],
+  ['Egresos', 'Expenses', 'Despesas'],
+  ['Ingresos', 'Income', 'Receitas'],
+  ['Transferencia', 'Transfer', 'Transferência'],
+  ['Transferencias', 'Transfers', 'Transferências'],
+  ['+ Nuevo movimiento', '+ New transaction', '+ Nova movimentação'],
+  ['Programación mensual de servicios y amortización de deudas', 'Monthly schedule of bills and debt repayments', 'Programação mensal de contas e amortização de dívidas'],
+  ['Pagos recurrentes', 'Recurring payments', 'Pagamentos recorrentes'],
+  ['Deudas', 'Debts', 'Dívidas'],
+  ['Desde (Día/Venc.)', 'From (Day/Due)', 'De (Dia/Venc.)'],
+  ['Hasta (Día/Venc.)', 'To (Day/Due)', 'Até (Dia/Venc.)'],
+  ['Categoría', 'Category', 'Categoria'],
+  ['Clasificación', 'Classification', 'Classificação'],
+  ['+ Nuevo recurrente', '+ New recurring', '+ Novo recorrente'],
+  ['Avance General de Deudas', 'Overall Debt Progress', 'Progresso Geral das Dívidas'],
+  ['Desde (Venc.)', 'From (Due)', 'De (Venc.)'],
+  ['Hasta (Venc.)', 'To (Due)', 'Até (Venc.)'],
+  ['Estado', 'Status', 'Status'],
+  ['Activa', 'Active', 'Ativa'],
+  ['Pagada', 'Paid', 'Paga'],
+  ['+ Nueva deuda', '+ New debt', '+ Nova dívida'],
+  ['Saldo de cada cuenta, crédito usado y próximos pagos de tus tarjetas', 'Balance of each account, credit used and upcoming card payments', 'Saldo de cada conta, crédito usado e próximos pagamentos dos seus cartões'],
+  ['Pagar tarjeta / Transferir', 'Pay card / Transfer', 'Pagar cartão / Transferir'],
+  ['Nueva cuenta', 'New account', 'Nova conta'],
+  ['Tarjetas de crédito', 'Credit cards', 'Cartões de crédito'],
+  ['Compras en cuotas', 'Installment purchases', 'Compras parceladas'],
+  ['Débito, billeteras y efectivo', 'Debit, wallets and cash', 'Débito, carteiras e dinheiro'],
+  ['Límites mensuales para el total, una clasificación o una categoría. Avisan al 80% y al 100%.', 'Monthly limits for the total, a classification or a category. You get alerts at 80% and 100%.', 'Limites mensais para o total, uma classificação ou uma categoria. Avisam aos 80% e aos 100%.'],
+  ['Nuevo presupuesto', 'New budget', 'Novo orçamento'],
+  ['Solo cuentan los egresos con "Aplicar a presupuesto" marcado. Los pagos de tarjeta y transferencias no cuentan.', 'Only expenses with "Apply to budget" checked count. Card payments and transfers don\'t count.', 'Só contam as despesas com "Aplicar ao orçamento" marcado. Pagamentos de cartão e transferências não contam.'],
+  ['Cada meta tiene su cuenta de ahorro. Aportar es transferir dinero a ella: no cuenta como gasto.', 'Each goal has its own savings account. Contributing means transferring money to it: it doesn\'t count as an expense.', 'Cada meta tem sua conta de economia. Contribuir é transferir dinheiro para ela: não conta como gasto.'],
+  ['Nueva meta', 'New goal', 'Nova meta'],
+  ['Prestar y cobrar mueven el saldo de tus cuentas, pero no cuentan como gasto ni ingreso.', 'Lending and collecting move your account balances, but they don\'t count as expense or income.', 'Emprestar e receber movimentam o saldo das suas contas, mas não contam como despesa nem receita.'],
+  ['Nuevo préstamo', 'New loan', 'Novo empréstimo'],
+  ['Resguardo digital de equipos, modelos, boletas y certificados de garantía', 'Digital storage for equipment, models, receipts and warranty certificates', 'Arquivo digital de equipamentos, modelos, notas fiscais e certificados de garantia'],
+  ['Registrar Equipo', 'Register Equipment', 'Registrar Equipamento'],
+  ['Gestión de accesos operativos, perfiles y restablecimiento de contraseñas', 'Access management, profiles and password resets', 'Gestão de acessos, perfis e redefinição de senhas'],
+  ['Crear Nuevo Usuario', 'Create New User', 'Criar Novo Usuário'],
+  ['Primer Nombre', 'First Name', 'Primeiro Nome'],
+  ['Apellido', 'Last Name', 'Sobrenome'],
+  ['Correo Electrónico', 'Email', 'E-mail'],
+  ['Contraseña (mín. 6)', 'Password (min. 6)', 'Senha (mín. 6)'],
+  ['Rol', 'Role', 'Função'],
+  ['Registrar Usuario', 'Register User', 'Registrar Usuário'],
+  ['Usuarios Registrados', 'Registered Users', 'Usuários Registrados'],
+  ['Actividad, Conectividad y Frecuencia de Uso', 'Activity, Connectivity & Usage Frequency', 'Atividade, Conectividade e Frequência de Uso'],
+  ['Resumen de inicios de sesión y tiempo activo por usuario operativo', 'Summary of logins and active time per user', 'Resumo de logins e tempo ativo por usuário'],
+  ['Actualizar', 'Refresh', 'Atualizar'],
+  ['Historial Reciente de Conexiones', 'Recent Connection History', 'Histórico Recente de Conexões'],
+  ['Inicio de Sesión', 'Login', 'Login'],
+  ['Última Actividad', 'Last Activity', 'Última Atividade'],
+  ['Tiempo Conectado', 'Time Connected', 'Tempo Conectado'],
+  ['Registrar Ingreso o Egreso', 'Record Income or Expense', 'Registrar Receita ou Despesa'],
+  ['Editar Movimiento', 'Edit Transaction', 'Editar Movimentação'],
+  ['Fecha real egreso/ingreso', 'Actual date of expense/income', 'Data real da despesa/receita'],
+  ['Detalle de productos comprados', 'Details of items purchased', 'Detalhe dos produtos comprados'],
+  ['Monto (S/)', 'Amount (S/)', 'Valor (S/)'],
+  ['Cuenta / tarjeta', 'Account / card', 'Conta / cartão'],
+  ['Cuotas', 'Installments', 'Parcelas'],
+  ['Cuota del banco (opcional)', 'Bank installment (optional)', 'Parcela do banco (opcional)'],
+  ['N° operación (letras/números)', 'Transaction no. (letters/numbers)', 'Nº da operação (letras/números)'],
+  ['Aplicar a presupuesto', 'Apply to budget', 'Aplicar ao orçamento'],
+  ['Adjuntar Voucher (Foto o PDF)', 'Attach Receipt (Photo or PDF)', 'Anexar Comprovante (Foto ou PDF)'],
+  ['Seleccionar o cambiar archivo...', 'Select or change file...', 'Selecionar ou trocar arquivo...'],
+  ['Voucher adjunto (clic para cambiar)', 'Receipt attached (click to change)', 'Comprovante anexado (clique para trocar)'],
+  ['Subir', 'Upload', 'Enviar'],
+  ['Nota (texto sin emojis)', 'Note (text without emojis)', 'Nota (texto sem emojis)'],
+  ['Cancelar', 'Cancel', 'Cancelar'],
+  ['Guardar movimiento', 'Save transaction', 'Salvar movimentação'],
+  ['Nuevo Pago Recurrente', 'New Recurring Payment', 'Novo Pagamento Recorrente'],
+  ['Editar Pago Recurrente', 'Edit Recurring Payment', 'Editar Pagamento Recorrente'],
+  ['Descripción del servicio', 'Service description', 'Descrição do serviço'],
+  ['Monto mensual (S/)', 'Monthly amount (S/)', 'Valor mensal (S/)'],
+  ['Fecha de vencimiento', 'Due date', 'Data de vencimento'],
+  ['Registrar Deuda', 'Record Debt', 'Registrar Dívida'],
+  ['Editar Deuda', 'Edit Debt', 'Editar Dívida'],
+  ['Descripción de la deuda', 'Debt description', 'Descrição da dívida'],
+  ['Próximo vencimiento', 'Next due date', 'Próximo vencimento'],
+  ['Monto total (S/)', 'Total amount (S/)', 'Valor total (S/)'],
+  ['Ya pagado (S/)', 'Already paid (S/)', 'Já pago (S/)'],
+  ['Total cuotas', 'Total installments', 'Total de parcelas'],
+  ['Cuotas pagadas', 'Installments paid', 'Parcelas pagas'],
+  ['Pendientes', 'Pending', 'Pendentes'],
+  ['Monto mensual fijo (S/)', 'Fixed monthly amount (S/)', 'Valor mensal fixo (S/)'],
+  ['Guardar Deuda', 'Save Debt', 'Salvar Dívida'],
+  ['Procesar Pago', 'Process Payment', 'Processar Pagamento'],
+  ['Procesar pago', 'Process payment', 'Processar pagamento'],
+  ['Editar monto', 'Edit amount', 'Editar valor'],
+  ['Fecha real de pago', 'Actual payment date', 'Data real do pagamento'],
+  ['N° operación', 'Transaction no.', 'Nº da operação'],
+  ['Adjuntar comprobante...', 'Attach receipt...', 'Anexar comprovante...'],
+  ['Nota (sin emojis)', 'Note (no emojis)', 'Nota (sem emojis)'],
+  ['Registrar Equipo y Garantía', 'Register Equipment & Warranty', 'Registrar Equipamento e Garantia'],
+  ['Equipo', 'Equipment', 'Equipamento'],
+  ['Modelo', 'Model', 'Modelo'],
+  ['Tienda', 'Store', 'Loja'],
+  ['Fecha de compra', 'Purchase date', 'Data da compra'],
+  ['Fin de garantía', 'Warranty end', 'Fim da garantia'],
+  ['Adjuntar Boleta (Foto o PDF)', 'Attach Receipt (Photo or PDF)', 'Anexar Nota Fiscal (Foto ou PDF)'],
+  ['Seleccionar boleta...', 'Select receipt...', 'Selecionar nota fiscal...'],
+  ['Adjuntar Certificado de Garantía (Foto o PDF)', 'Attach Warranty Certificate (Photo or PDF)', 'Anexar Certificado de Garantia (Foto ou PDF)'],
+  ['Seleccionar garantía...', 'Select warranty...', 'Selecionar garantia...'],
+  ['Guardar Equipo', 'Save Equipment', 'Salvar Equipamento'],
+  ['Editar Usuario', 'Edit User', 'Editar Usuário'],
+  ['Correo', 'Email', 'E-mail'],
+  ['Restablecer Contraseña (opcional)', 'Reset Password (optional)', 'Redefinir Senha (opcional)'],
+  ['Guardar Cambios', 'Save Changes', 'Salvar Alterações'],
+  ['Cambiar Mi Contraseña', 'Change My Password', 'Alterar Minha Senha'],
+  ['Nueva Contraseña (mín. 6)', 'New Password (min. 6)', 'Nova Senha (mín. 6)'],
+  ['Confirmar Nueva Contraseña', 'Confirm New Password', 'Confirmar Nova Senha'],
+  ['Actualizar Contraseña', 'Update Password', 'Atualizar Senha'],
+  ['Tarjeta de crédito', 'Credit card', 'Cartão de crédito'],
+  ['Débito / cuenta bancaria', 'Debit / bank account', 'Débito / conta bancária'],
+  ['Billetera (Yape, Plin...)', 'Digital wallet (Yape, Plin...)', 'Carteira digital (Yape, Plin...)'],
+  ['Efectivo', 'Cash', 'Dinheiro'],
+  ['Crédito', 'Credit', 'Crédito'],
+  ['Débito', 'Debit', 'Débito'],
+  ['Billetera', 'Wallet', 'Carteira'],
+  ['Ahorro', 'Savings', 'Poupança'],
+  ['Color', 'Color', 'Cor'],
+  ['Nombre', 'Name', 'Nome'],
+  ['Banco / entidad', 'Bank / institution', 'Banco / instituição'],
+  ['Saldo actual (S/)', 'Current balance (S/)', 'Saldo atual (S/)'],
+  ['Monto usado hoy (S/)', 'Amount used today (S/)', 'Valor usado hoje (S/)'],
+  ['Lo que tienes hoy en esta cuenta. Desde aquí FinVault suma y resta tus movimientos.', 'What you have in this account today. From here on, FinVault adds and subtracts your transactions.', 'O que você tem hoje nesta conta. A partir daqui, o FinVault soma e subtrai suas movimentações.'],
+  ['Lo que ya debes en la tarjeta hoy, antes de registrar nuevas compras.', 'What you already owe on the card today, before recording new purchases.', 'O que você já deve no cartão hoje, antes de registrar novas compras.'],
+  ['Límite (S/)', 'Limit (S/)', 'Limite (S/)'],
+  ['Día de corte', 'Statement day', 'Dia de fechamento'],
+  ['Día de pago', 'Payment day', 'Dia de pagamento'],
+  ['Archivar', 'Archive', 'Arquivar'],
+  ['Mueve dinero entre tus cuentas. No cuenta como ingreso ni como egreso del mes, porque el gasto ya se registró al comprar.', 'Move money between your accounts. It doesn\'t count as income or expense for the month, because the expense was already recorded when you bought.', 'Movimente dinheiro entre suas contas. Não conta como receita nem despesa do mês, porque o gasto já foi registrado na compra.'],
+  ['Desde', 'From', 'De'],
+  ['Hacia', 'To', 'Para'],
+  ['Fecha', 'Date', 'Data'],
+  ['Nota', 'Note', 'Nota'],
+  ['Registrar', 'Record', 'Registrar'],
+  ['Nueva meta de ahorro', 'New savings goal', 'Nova meta de economia'],
+  ['Editar meta', 'Edit goal', 'Editar meta'],
+  ['Meta (S/)', 'Goal (S/)', 'Meta (S/)'],
+  ['Ya tengo ahorrado (S/)', 'Already saved (S/)', 'Já economizei (S/)'],
+  ['Hasta', 'Until', 'Até'],
+  ['Eliminar meta', 'Delete goal', 'Excluir meta'],
+  ['Editar préstamo', 'Edit loan', 'Editar empréstimo'],
+  ['¿A quién?', 'To whom?', 'Para quem?'],
+  ['Sale de', 'Comes out of', 'Sai de'],
+  ['Si el préstamo es antiguo y ese dinero ya no está en tus cuentas, elige "Sin cuenta".', 'If the loan is old and that money is no longer in your accounts, choose "No account".', 'Se o empréstimo é antigo e esse dinheiro já não está nas suas contas, escolha "Sem conta".'],
+  ['Me paga hasta (opcional)', 'Pays me back by (optional)', 'Me paga até (opcional)'],
+  ['Nota (opcional)', 'Note (optional)', 'Nota (opcional)'],
+  ['Eliminar', 'Delete', 'Excluir'],
+  ['Registrar abono', 'Record payment', 'Registrar pagamento'],
+  ['Entra a', 'Goes into', 'Entra em'],
+  ['Guardar abono', 'Save payment', 'Salvar pagamento'],
+  ['Editar presupuesto', 'Edit budget', 'Editar orçamento'],
+  ['Aplica a', 'Applies to', 'Aplica-se a'],
+  ['Todo el mes (todos los egresos)', 'Whole month (all expenses)', 'Mês inteiro (todas as despesas)'],
+  ['Todo el mes', 'Whole month', 'Mês inteiro'],
+  ['Una clasificación (p. ej. Gasto Hormiga)', 'A classification (e.g. Small Expenses)', 'Uma classificação (ex. Gastos Formiga)'],
+  ['Una categoría (p. ej. Supermercado)', 'A category (e.g. Supermarket)', 'Uma categoria (ex. Supermercado)'],
+  ['Cuál', 'Which one', 'Qual'],
+  ['Límite mensual (S/)', 'Monthly limit (S/)', 'Limite mensal (S/)'],
+  ['Activo (se aplica todos los meses)', 'Active (applies every month)', 'Ativo (aplica-se todos os meses)'],
+  ['Ajustar saldo', 'Adjust balance', 'Ajustar saldo'],
+  ['Ajustar usado', 'Adjust amount used', 'Ajustar valor usado'],
+  ['Saldo real hoy (S/)', 'Actual balance today (S/)', 'Saldo real hoje (S/)'],
+  ['Monto usado real hoy (S/)', 'Actual amount used today (S/)', 'Valor usado real hoje (S/)'],
+  ['Ajustar', 'Adjust', 'Ajustar'],
+  ['Operación Exitosa', 'Success', 'Operação Concluída'],
+  ['Aceptar', 'OK', 'OK'],
+  ['Confirmar acción', 'Confirm action', 'Confirmar ação'],
+  ['Confirmar eliminación', 'Confirm deletion', 'Confirmar exclusão'],
+  ['Sí, eliminar', 'Yes, delete', 'Sim, excluir'],
+  ['tu@correo.com', 'you@email.com', 'voce@email.com'],
+  ['usuario@correo.com', 'user@email.com', 'usuario@email.com'],
+  ['Mostrar contraseña', 'Show password', 'Mostrar senha'],
+  ['Alternar menú', 'Toggle menu', 'Alternar menu'],
+  ['Ocultar montos', 'Hide amounts', 'Ocultar valores'],
+  ['Mostrar montos', 'Show amounts', 'Mostrar valores'],
+  ['Cambiar a modo oscuro', 'Switch to dark mode', 'Mudar para modo escuro'],
+  ['Cambiar a modo claro', 'Switch to light mode', 'Mudar para modo claro'],
+  ['Cambiar mi contraseña', 'Change my password', 'Alterar minha senha'],
+  ['Registro rápido', 'Quick entry', 'Registro rápido'],
+  ['Registro rápido: "25 almuerzo yape", "sueldo 4200 bcp", "1200 tv io 6 cuotas"', 'Quick entry: "25 lunch yape", "salary 4200 bcp", "1200 tv io 6 installments"', 'Registro rápido: "25 almoço yape", "salário 4200 bcp", "1200 tv io 6 parcelas"'],
+  ['Ej. Pollo, arroz, leche, verduras...', 'E.g. Chicken, rice, milk, vegetables...', 'Ex. Frango, arroz, leite, verduras...'],
+  ['Si tiene intereses', 'If it has interest', 'Se tiver juros'],
+  ['Observación adicional...', 'Additional remarks...', 'Observação adicional...'],
+  ['Detalle del pago...', 'Payment details...', 'Detalhe do pagamento...'],
+  ['Mínimo 6 caracteres...', 'At least 6 characters...', 'Mínimo 6 caracteres...'],
+  ['Ej. Viaje a Cusco', 'E.g. Trip to Cusco', 'Ex. Viagem a Cusco'],
+  ['Ej. Para su pasaje', 'E.g. For their bus fare', 'Ex. Para a passagem'],
+  ['Ej. Deuda Scotiabank / Pago familiar', 'E.g. Scotiabank debt / Family loan', 'Ex. Dívida Scotiabank / Empréstimo familiar'],
+  ['Ver voucher', 'View receipt', 'Ver comprovante'],
+  ['Ver Voucher', 'View Receipt', 'Ver Comprovante'],
+  ['Voucher', 'Receipt', 'Comprovante'],
+  ['Editar recurrente', 'Edit recurring', 'Editar recorrente'],
+  ['Editar deuda', 'Edit debt', 'Editar dívida'],
+  ['Listo', 'Done', 'Pronto'],
+  ['Error', 'Error', 'Erro'],
+  ['Pagar', 'Pay', 'Pagar'],
+  ['Gestionar', 'Manage', 'Gerenciar'],
+  ['Reabrir', 'Reopen', 'Reabrir'],
+  ['Cerrados', 'Closed', 'Encerrados'],
+  ['Perdido', 'Written off', 'Perdido'],
+  ['Cobrado', 'Collected', 'Recebido'],
+  ['Vencido', 'Overdue', 'Vencido'],
+  ['Vencida', 'Expired', 'Vencida'],
+  ['Falta cobrar', 'Still to collect', 'Falta receber'],
+  ['Dar por perdido', 'Write off', 'Dar como perdido'],
+  ['+ Registrar abono', '+ Record payment', '+ Registrar pagamento'],
+  ['+ Registrar aporte', '+ Add contribution', '+ Registrar aporte'],
+  ['Disponible', 'Available', 'Disponível'],
+  ['Usado', 'Used', 'Usado'],
+  ['A pagar', 'To pay', 'A pagar'],
+  ['Por día', 'Per day', 'Por dia'],
+  ['Por semana', 'Per week', 'Por semana'],
+  ['Por mes', 'Per month', 'Por mês'],
+  ['Fecha vencida', 'Past due date', 'Prazo vencido'],
+  ['Vas atrasado', 'Behind schedule', 'Atrasado'],
+  ['A tiempo', 'On track', 'No prazo'],
+  ['Metas cumplidas', 'Goals reached', 'Metas cumpridas'],
+  ['Dinero en cuentas', 'Money in accounts', 'Dinheiro em contas'],
+  ['Crédito usado', 'Credit used', 'Crédito usado'],
+  ['Crédito disponible', 'Credit available', 'Crédito disponível'],
+  ['Próximo pago', 'Next payment', 'Próximo pagamento'],
+  ['Sin pagos pendientes', 'No pending payments', 'Sem pagamentos pendentes'],
+  ['Agrega día de corte y de pago para ver tu fecha límite', 'Add statement and payment days to see your due date', 'Adicione dia de fechamento e de pagamento para ver seu vencimento'],
+  ['Agrega día de corte a la tarjeta', 'Add a statement day to the card', 'Adicione dia de fechamento ao cartão'],
+  ['vence hoy', 'due today', 'vence hoje'],
+  ['vence mañana', 'due tomorrow', 'vence amanhã'],
+  ['Hoy', 'Today', 'Hoje'],
+  ['Mañana', 'Tomorrow', 'Amanhã'],
+  ['Tarjeta', 'Card', 'Cartão'],
+  ['Cuota', 'Installment', 'Parcela'],
+  ['Sin cuenta', 'No account', 'Sem conta'],
+  ['sin cuenta', 'no account', 'sem conta'],
+  ['— Sin cuenta —', '— No account —', '— Sem conta —'],
+  ['Sin cuentas: créalas en Tarjetas y Cuentas', 'No accounts: create them in Cards & Accounts', 'Sem contas: crie em Cartões e Contas'],
+  ['Cuenta eliminada', 'Deleted account', 'Conta excluída'],
+  ['otra cuenta', 'another account', 'outra conta'],
+  ['Pagado este mes ✓', 'Paid this month ✓', 'Pago este mês ✓'],
+  ['Liquidada ✓', 'Paid off ✓', 'Quitada ✓'],
+  ['Cuota pagada este mes ✓', 'Installment paid this month ✓', 'Parcela paga este mês ✓'],
+  ['Todo en orden', 'All good', 'Tudo em ordem'],
+  ['Sin boleta', 'No receipt', 'Sem nota fiscal'],
+  ['Sin garantía adjunta', 'No warranty attached', 'Sem garantia anexada'],
+  ['Ver Boleta', 'View Receipt', 'Ver Nota Fiscal'],
+  ['Ver Garantía', 'View Warranty', 'Ver Garantia'],
+  ['Mayor uso', 'Most active', 'Maior uso'],
+  ['Solo en el mes actual', 'Only in the current month', 'Só no mês atual'],
+  ['Promedio diario × 7', 'Daily average × 7', 'Média diária × 7'],
+  ['Sin datos', 'No data', 'Sem dados'],
+  ['(sugerida)', '(suggested)', '(sugerida)'],
+  ['(como antes)', '(as before)', '(como antes)'],
+  ['Falta el monto', 'Amount missing', 'Falta o valor'],
+  ['Desactivados:', 'Disabled:', 'Desativados:'],
+  ['Desactivados', 'Disabled', 'Desativados'],
+  ['Ingresos:', 'Logins:', 'Logins:'],
+  ['Tiempo:', 'Time:', 'Tempo:'],
+  ['Ajustar', 'Adjust', 'Ajustar'],
+  ['Editar cuenta', 'Edit account', 'Editar conta'],
+  ['Archivar cuenta', 'Archive account', 'Arquivar conta'],
+  ['Eliminar cuenta', 'Delete account', 'Excluir conta'],
+  ['Eliminar préstamo', 'Delete loan', 'Excluir empréstimo'],
+  ['Pago Procesado', 'Payment Processed', 'Pagamento Processado'],
+  ['Superadmin', 'Superadmin', 'Superadmin'],
+  ['Rol: Usuario', 'Role: User', 'Função: Usuário']
+]);
+fvAdd([
+  ['Idioma y moneda', 'Language & currency', 'Idioma e moeda'],
+  ['Idioma', 'Language', 'Idioma'],
+  ['Moneda', 'Currency', 'Moeda'],
+  ['La moneda solo cambia el símbolo que ves: tus montos no se convierten.', 'The currency only changes the symbol you see: your amounts are not converted.', 'A moeda só muda o símbolo exibido: seus valores não são convertidos.']
+]);
+// --- Clasificaciones y categorías (se guardan en español; solo se muestran traducidas) ---
+fvAdd([
+  ['Abastecimiento / Compras', 'Groceries / Shopping', 'Abastecimento / Compras'],
+  ['Mercado', 'Market', 'Feira'],
+  ['Supermercado', 'Supermarket', 'Supermercado'],
+  ['Tienda / Bodega', 'Corner store', 'Mercadinho'],
+  ['Carnicería / Frutería', 'Butcher / Greengrocer', 'Açougue / Hortifrúti'],
+  ['Gasto Fijo', 'Fixed Expense', 'Gasto Fixo'],
+  ['Servicios Básicos', 'Utilities', 'Contas Básicas'],
+  ['Internet / Telefonía', 'Internet / Phone', 'Internet / Telefonia'],
+  ['Mantenimiento / Vivienda', 'Maintenance / Housing', 'Manutenção / Moradia'],
+  ['Educación', 'Education', 'Educação'],
+  ['Suscripciones / Streaming', 'Subscriptions / Streaming', 'Assinaturas / Streaming'],
+  ['Gasto Fuerte', 'Major Expense', 'Gasto Grande'],
+  ['Equipamiento / Hogar', 'Equipment / Home', 'Equipamentos / Casa'],
+  ['Salud / Emergencias', 'Health / Emergencies', 'Saúde / Emergências'],
+  ['Viajes / Eventos', 'Travel / Events', 'Viagens / Eventos'],
+  ['Ropa / Calzado', 'Clothing / Shoes', 'Roupas / Calçados'],
+  ['Gasto Hormiga', 'Small Expense', 'Gasto Formiga'],
+  ['Snacks / Café', 'Snacks / Coffee', 'Lanches / Café'],
+  ['Pasajes / Taxi corto', 'Fares / Short taxi', 'Passagens / Táxi curto'],
+  ['Antojos / Delivery menor', 'Treats / Small delivery', 'Vontades / Delivery pequeno'],
+  ['Cuota Deuda', 'Debt Installment', 'Parcela de Dívida'],
+  ['Préstamo Bancario', 'Bank Loan', 'Empréstimo Bancário'],
+  ['Préstamo Familiar / Directo', 'Family / Personal Loan', 'Empréstimo Familiar / Direto'],
+  ['Tarjeta de Crédito', 'Credit Card', 'Cartão de Crédito'],
+  ['Crédito Hipotecario', 'Mortgage', 'Financiamento Imobiliário'],
+  ['Ingreso Fijo', 'Fixed Income', 'Receita Fixa'],
+  ['Sueldo / Planilla', 'Salary / Payroll', 'Salário / Folha'],
+  ['Honorarios / Recibo', 'Fees / Invoice', 'Honorários / Recibo'],
+  ['Ingreso Variable', 'Variable Income', 'Receita Variável'],
+  ['Bono / Gratificación', 'Bonus', 'Bônus / Gratificação'],
+  ['Freelance / Extra', 'Freelance / Extra', 'Freelance / Extra'],
+  ['Reembolso / Otros', 'Refund / Other', 'Reembolso / Outros'],
+  ['Pago de tarjeta', 'Card payment', 'Pagamento de cartão'],
+  ['Aporte a meta', 'Goal contribution', 'Aporte à meta'],
+  ['Transferencia entre cuentas', 'Transfer between accounts', 'Transferência entre contas'],
+  ['Préstamo otorgado', 'Loan given', 'Empréstimo concedido'],
+  ['Cobro de préstamo', 'Loan repayment', 'Recebimento de empréstimo'],
+  ['Préstamo no cobrado', 'Uncollected loan', 'Empréstimo não recebido'],
+  ['Pérdida', 'Loss', 'Perda'],
+  ['Viajes', 'Travel', 'Viagens'],
+  ['Sueldo', 'Salary', 'Salário']
+]);
+
+// --- Mensajes y avisos ---
+fvAdd([
+  ['Correo o contraseña incorrectos.', 'Incorrect email or password.', 'E-mail ou senha incorretos.'],
+  ['Revisa la cuota', 'Check the installment', 'Confira a parcela'],
+  ['Saldo insuficiente', 'Insufficient balance', 'Saldo insuficiente'],
+  ['Se editó el movimiento correctamente.', 'The transaction was updated.', 'A movimentação foi editada.'],
+  ['Se registró movimiento correctamente.', 'The transaction was recorded.', 'A movimentação foi registrada.'],
+  ['Movimiento Actualizado', 'Transaction Updated', 'Movimentação Atualizada'],
+  ['Movimiento Registrado', 'Transaction Recorded', 'Movimentação Registrada'],
+  ['¿Estás seguro de eliminar este registro? Si corresponde a una cuota de deuda, se revertirá el saldo pagado.', 'Are you sure you want to delete this record? If it\'s a debt installment, the paid amount will be reverted.', 'Tem certeza de que deseja excluir este registro? Se for uma parcela de dívida, o valor pago será revertido.'],
+  ['Se eliminó el registro correctamente.', 'The record was deleted.', 'O registro foi excluído.'],
+  ['Registro Eliminado', 'Record Deleted', 'Registro Excluído'],
+  ['No hay registros en este periodo.', 'There are no records in this period.', 'Não há registros neste período.'],
+  ['No hay movimientos registrados para el filtro seleccionado.', 'There are no transactions for the selected filter.', 'Não há movimentações para o filtro selecionado.'],
+  ['No hay movimientos registrados en este mes para exportar.', 'There are no transactions this month to export.', 'Não há movimentações neste mês para exportar.'],
+  ['Exportación Lista', 'Export Ready', 'Exportação Pronta'],
+  ['Se editó el pago recurrente correctamente.', 'The recurring payment was updated.', 'O pagamento recorrente foi editado.'],
+  ['Se registró pago recurrente correctamente.', 'The recurring payment was recorded.', 'O pagamento recorrente foi registrado.'],
+  ['Pago Recurrente Actualizado', 'Recurring Payment Updated', 'Pagamento Recorrente Atualizado'],
+  ['Pago Recurrente Registrado', 'Recurring Payment Recorded', 'Pagamento Recorrente Registrado'],
+  ['No hay pagos recurrentes que coincidan con el filtro.', 'No recurring payments match the filter.', 'Nenhum pagamento recorrente corresponde ao filtro.'],
+  ['Se editó la deuda correctamente.', 'The debt was updated.', 'A dívida foi editada.'],
+  ['Se registró la deuda correctamente.', 'The debt was recorded.', 'A dívida foi registrada.'],
+  ['Deuda Actualizada', 'Debt Updated', 'Dívida Atualizada'],
+  ['Deuda Registrada', 'Debt Recorded', 'Dívida Registrada'],
+  ['No hay deudas registradas para el filtro seleccionado.', 'There are no debts for the selected filter.', 'Não há dívidas para o filtro selecionado.'],
+  ['Cuota procesada correctamente. El próximo vencimiento se actualizó al mes siguiente.', 'Installment processed. The next due date moved to next month.', 'Parcela processada. O próximo vencimento passou para o mês seguinte.'],
+  ['Pago recurrente procesado y registrado en el historial correctamente.', 'Recurring payment processed and recorded in the history.', 'Pagamento recorrente processado e registrado no histórico.'],
+  ['Aún no tienes presupuestos. Crea uno con "+ Nuevo presupuesto".', 'You don\'t have any budgets yet. Create one with "+ New budget".', 'Você ainda não tem orçamentos. Crie um com "+ Novo orçamento".'],
+  ['Ya tienes un presupuesto para eso. Edítalo desde la lista.', 'You already have a budget for that. Edit it from the list.', 'Você já tem um orçamento para isso. Edite-o na lista.'],
+  ['Ya existe', 'Already exists', 'Já existe'],
+  ['Presupuesto actualizado.', 'Budget updated.', 'Orçamento atualizado.'],
+  ['Presupuesto creado.', 'Budget created.', 'Orçamento criado.'],
+  ['¿Eliminar este presupuesto? Tus movimientos no se tocan.', 'Delete this budget? Your transactions won\'t be touched.', 'Excluir este orçamento? Suas movimentações não serão alteradas.'],
+  ['Presupuesto eliminado.', 'Budget deleted.', 'Orçamento excluído.'],
+  ['No tienes tarjetas de crédito registradas.', 'You have no credit cards yet.', 'Você não tem cartões de crédito cadastrados.'],
+  ['No tienes cuentas de débito, billeteras ni efectivo registradas.', 'You have no debit accounts, wallets or cash yet.', 'Você não tem contas de débito, carteiras nem dinheiro cadastrados.'],
+  ['Aún no tienes cuentas. Crea tus tarjetas y cuentas con "+ Nueva cuenta".', 'You don\'t have any accounts yet. Create your cards and accounts with "+ New account".', 'Você ainda não tem contas. Crie seus cartões e contas com "+ Nova conta".'],
+  ['Se actualizó la cuenta.', 'The account was updated.', 'A conta foi atualizada.'],
+  ['Se creó la cuenta.', 'The account was created.', 'A conta foi criada.'],
+  ['Cuenta guardada', 'Account saved', 'Conta salva'],
+  ['La cuenta dejará de aparecer en las listas. Sus movimientos se conservan en el historial.', 'The account will no longer appear in lists. Its transactions stay in the history.', 'A conta deixará de aparecer nas listas. Suas movimentações continuam no histórico.'],
+  ['La cuenta se archivó.', 'The account was archived.', 'A conta foi arquivada.'],
+  ['Cuenta archivada', 'Account archived', 'Conta arquivada'],
+  ['Cuenta archivada.', 'Account archived.', 'Conta arquivada.'],
+  ['Cuenta eliminada.', 'Account deleted.', 'Conta excluída.'],
+  ['Saldo ajustado.', 'Balance adjusted.', 'Saldo ajustado.'],
+  ['Necesitas al menos dos cuentas para registrar un pago de tarjeta o una transferencia.', 'You need at least two accounts to record a card payment or a transfer.', 'Você precisa de pelo menos duas contas para registrar um pagamento de cartão ou uma transferência.'],
+  ['Faltan cuentas', 'Accounts missing', 'Faltam contas'],
+  ['Elige dos cuentas distintas.', 'Choose two different accounts.', 'Escolha duas contas diferentes.'],
+  ['Revisa las cuentas', 'Check the accounts', 'Confira as contas'],
+  ['Pago de tarjeta registrado.', 'Card payment recorded.', 'Pagamento de cartão registrado.'],
+  ['Transferencia registrada.', 'Transfer recorded.', 'Transferência registrada.'],
+  ['No tienes metas en curso. Crea una con "+ Nueva meta".', 'You have no goals in progress. Create one with "+ New goal".', 'Você não tem metas em andamento. Crie uma com "+ Nova meta".'],
+  ['La fecha final debe ser posterior a la de inicio.', 'The end date must be after the start date.', 'A data final deve ser posterior à inicial.'],
+  ['Revisa las fechas', 'Check the dates', 'Confira as datas'],
+  ['Meta actualizada.', 'Goal updated.', 'Meta atualizada.'],
+  ['Meta creada. Usa "Registrar aporte" para apartar dinero.', 'Goal created. Use "Add contribution" to set money aside.', 'Meta criada. Use "Registrar aporte" para separar dinheiro.'],
+  ['Mueve el dinero primero', 'Move the money first', 'Mova o dinheiro primeiro'],
+  ['Meta eliminada.', 'Goal deleted.', 'Meta excluída.'],
+  ['Nadie te debe dinero. Registra un préstamo con "+ Nuevo préstamo".', 'Nobody owes you money. Record a loan with "+ New loan".', 'Ninguém te deve dinheiro. Registre um empréstimo com "+ Novo empréstimo".'],
+  ['Revisa el monto', 'Check the amount', 'Confira o valor'],
+  ['Préstamo actualizado.', 'Loan updated.', 'Empréstimo atualizado.'],
+  ['Préstamo registrado. No cuenta como gasto.', 'Loan recorded. It doesn\'t count as an expense.', 'Empréstimo registrado. Não conta como gasto.'],
+  ['Préstamo dado por perdido. Lo que faltaba quedó como egreso de hoy.', 'Loan written off. The remaining amount was recorded as today\'s expense.', 'Empréstimo dado como perdido. O que faltava ficou como despesa de hoje.'],
+  ['Préstamo reabierto.', 'Loan reopened.', 'Empréstimo reaberto.'],
+  ['Préstamo eliminado.', 'Loan deleted.', 'Empréstimo excluído.'],
+  ['No hay equipos registrados en la bóveda.', 'There is no equipment in the vault.', 'Não há equipamentos no cofre.'],
+  ['Se registró el equipo y su garantía correctamente.', 'The equipment and its warranty were recorded.', 'O equipamento e sua garantia foram registrados.'],
+  ['Equipo Registrado', 'Equipment Recorded', 'Equipamento Registrado'],
+  ['¿Deseas eliminar este equipo de la bóveda de garantías?', 'Do you want to delete this equipment from the warranty vault?', 'Deseja excluir este equipamento do cofre de garantias?'],
+  ['Se eliminó el registro de garantía correctamente.', 'The warranty record was deleted.', 'O registro de garantia foi excluído.'],
+  ['Usuario Creado', 'User Created', 'Usuário Criado'],
+  ['Se editó el usuario correctamente.', 'The user was updated.', 'O usuário foi editado.'],
+  ['Usuario Actualizado', 'User Updated', 'Usuário Atualizado'],
+  ['Las contraseñas no coinciden.', 'The passwords don\'t match.', 'As senhas não coincidem.'],
+  ['Validación', 'Validation', 'Validação'],
+  ['Tu contraseña se ha actualizado correctamente.', 'Your password was updated.', 'Sua senha foi atualizada.'],
+  ['Contraseña Actualizada', 'Password Updated', 'Senha Atualizada'],
+  ['Aún no hay sesiones registradas de usuarios operativos.', 'There are no user sessions recorded yet.', 'Ainda não há sessões de usuários registradas.'],
+  ['No tienes pagos en los próximos 30 días.', 'You have no payments in the next 30 days.', 'Você não tem pagamentos nos próximos 30 dias.'],
+  ['Selecciona una categoría', 'Select a category', 'Selecione uma categoria'],
+  ['Selecciona', 'Select', 'Selecione']
+]);
+fvAdd([
+  ['Egresos (S/)', 'Expenses (S/)', 'Despesas (S/)'],
+  ['Gasto (S/)', 'Spending (S/)', 'Gasto (S/)'],
+  ['Origen', 'Source', 'Origem'],
+  ['Detalle Compra', 'Purchase Details', 'Detalhe da Compra'],
+  ['Medio de Pago', 'Payment Method', 'Meio de Pagamento'],
+  ['Cuenta destino', 'Destination account', 'Conta de destino'],
+  ['N° Operación', 'Transaction No.', 'Nº da Operação']
+]);
+// --- Frases con datos variables (el texto en español se reconoce con una expresión) ---
+fvAdd([
+  ['de', 'of', 'de'],
+  ['quedan', 'remaining', 'restam'],
+  ['excedido por', 'over by', 'excedido em'],
+  ['falta', 'remaining', 'falta'],
+  ['perdido', 'written off', 'perdido'],
+  ['Cobraste', 'You collected', 'Você recebeu'],
+  ['Te devolvió', 'Paid you back', 'Te devolveu'],
+  ['Ahorraste', 'You saved', 'Você economizou'],
+  ['Te deben', 'You are owed', 'Te devem'],
+  ['A esta fecha deberías llevar', 'By now you should have', 'Até hoje você deveria ter'],
+  ['Ahorrado en metas', 'Saved in goals', 'Economizado em metas'],
+  ['Línea de crédito', 'Credit limit', 'Limite de crédito'],
+  ['Cuotas por mes', 'Installments per month', 'Parcelas por mês'],
+  ['Falta pagar', 'Still to pay', 'Falta pagar'],
+  ['intereses', 'interest', 'juros'],
+  ['sin intereses', 'no interest', 'sem juros'],
+  ['/mes', '/month', '/mês'],
+  ['Pagado', 'Paid', 'Pago'],
+  ['Cuota fija', 'Fixed installment', 'Parcela fixa'],
+  ['Registrar pago', 'Record payment', 'Registrar pagamento'],
+  ['hoy', 'today', 'hoje'],
+  ['ayer', 'yesterday', 'ontem'],
+  ['Por', 'By', 'Por'],
+  ['Monto', 'Amount', 'Valor'],
+  ['Compras', 'Items', 'Compras'],
+  ['30 días', '30 days', '30 dias'],
+  ['mes anterior', 'previous month', 'mês anterior'],
+  ['Cuenta', 'Account', 'Conta'],
+  ['otra persona', 'someone', 'outra pessoa']
+]);
+
+fvAddPatterns([
+  [/^(\d+) registros$/, '$1 records', '$1 registros'],
+  [/^(\d+) registros del mes$/, '$1 records this month', '$1 registros do mês'],
+  [/^Ahorro: (.+)$/, 'Savings: $1', 'Economia: $1'],
+  [/^Tasa de ahorro: (.+)$/, 'Savings rate: $1', 'Taxa de economia: $1'],
+  [/^(.+) de los egresos \(descontado del balance\)$/, '$1 of expenses (deducted from balance)', '$1 das despesas (descontado do saldo)'],
+  [/^(.+) de los egresos$/, '$1 of expenses', '$1 das despesas'],
+  [/^Mostrando (\d+)[–-](\d+) de (\d+) registros$/, 'Showing $1–$2 of $3 records', 'Mostrando $1–$2 de $3 registros'],
+  [/^Mostrando (\d+) de (\d+) registros$/, 'Showing $1 of $2 records', 'Mostrando $1 de $2 registros'],
+  [/^Página (\d+) de (\d+)$/, 'Page $1 of $2', 'Página $1 de $2'],
+  [/^Pagado (.+) de (.+)$/, 'Paid $1 of $2', 'Pago $1 de $2'],
+  [/^Incluye (.+) en gastos hormiga$/, 'Includes $1 in small expenses', 'Inclui $1 em gastos formiga'],
+  [/^Incluye (.+) de saldo anterior \((.+) disp\.\)$/, 'Includes $1 carried over ($2 avail.)', 'Inclui $1 de saldo anterior ($2 disp.)'],
+  [/^(\d+) en curso$/, '$1 in progress', '$1 em andamento'],
+  [/^(\d+) cumplida\(s\)$/, '$1 reached', '$1 cumprida(s)'],
+  [/^(\d+) día\(s\) restantes$/, '$1 day(s) left', '$1 dia(s) restantes'],
+  [/^(\d+) días restantes$/, '$1 days left', '$1 dias restantes'],
+  [/^(\d+) persona\(s\)$/, '$1 person(s)', '$1 pessoa(s)'],
+  [/^(\d+) vencido\(s\)$/, '$1 overdue', '$1 vencido(s)'],
+  [/^Prestado el (.+)$/, 'Lent on $1', 'Emprestado em $1'],
+  [/^prestado el (.+)$/, 'lent on $1', 'emprestado em $1'],
+  [/^Hasta (.+)$/, 'Until $1', 'Até $1'],
+  [/^Vence: (.+)$/, 'Due: $1', 'Vence: $1'],
+  [/^Cuotas: (\d+)\/(\d+) \(Pendientes: (\d+)\)$/, 'Installments: $1/$2 (Pending: $3)', 'Parcelas: $1/$2 (Pendentes: $3)'],
+  [/^Próximo vencimiento$/, 'Next due date', 'Próximo vencimento'],
+  [/^(\d+) cuenta\(s\) de débito, billetera y efectivo$/, '$1 debit, wallet and cash account(s)', '$1 conta(s) de débito, carteira e dinheiro'],
+  [/^(\d+)% de$/, '$1% of', '$1% de'],
+  [/^(\d+) tarjeta\(s\)$/, '$1 card(s)', '$1 cartão(ões)'],
+  [/^(.+) \(vence en (\d+) días\)$/, (_, a, n) => `${a} (due in ${n} days)`, (_, a, n) => `${a} (vence em ${n} dias)`],
+  [/^(.+) \(vence hoy\)$/, '$1 (due today)', '$1 (vence hoje)'],
+  [/^(.+) \(vence mañana\)$/, '$1 (due tomorrow)', '$1 (vence amanhã)'],
+  [/^(.+) \(vencido hace (\d+) día\(s\)\)$/, '$1 (overdue by $2 day(s))', '$1 (vencido há $2 dia(s))'],
+  [/^vence en (\d+) días$/, 'due in $1 days', 'vence em $1 dias'],
+  [/^vencido hace (\d+) día\(s\)$/, 'overdue by $1 day(s)', 'vencido há $1 dia(s)'],
+  [/^Usado (\d+)%$/, 'Used $1%', 'Usado $1%'],
+  [/^Corte (.+)$/, 'Statement $1', 'Fechamento $1'],
+  [/^Pagar antes del (.+)$/, 'Pay by $1', 'Pagar até $1'],
+  [/^(.+) precio$/, '$1 price', '$1 preço'],
+  [/^precio$/, 'price', 'preço'],
+  [/^Cuota (\d+) de (\d+)$/, 'Installment $1 of $2', 'Parcela $1 de $2'],
+  [/^(\d+) cuenta\(s\) en negativo\. Si se crearon al migrar tus movimientos antiguos empezaron en (.+?) 0: pulsa ⚖️ y escribe el saldo real que ves en tu banco\.$/,
+    '$1 account(s) below zero. If they were created when migrating your old transactions, they started at $2 0: tap ⚖️ and enter the actual balance your bank shows.',
+    '$1 conta(s) no negativo. Se foram criadas ao migrar suas movimentações antigas, começaram em $2 0: toque em ⚖️ e digite o saldo real que aparece no seu banco.'],
+  [/^\((.+)\)$/, (_, a) => { const r = tx_(a); return r === a ? null : `(${r})`; }, (_, a) => { const r = tx_(a); return r === a ? null : `(${r})`; }],
+  [/^préstamo a (.+)$/, 'loan to $1', 'empréstimo a $1'],
+  [/^Préstamo a (.+) \(perdido\)$/, 'Loan to $1 (written off)', 'Empréstimo a $1 (perdido)'],
+  [/^Préstamo a (.+)$/, 'Loan to $1', 'Empréstimo a $1'],
+  [/^Abono de (.+)$/, 'Payment from $1', 'Pagamento de $1'],
+  [/^Nota: (.+)$/, (_, a) => `Note: ${tx_(a)}`, (_, a) => `Nota: ${tx_(a)}`],
+  [/^Ítems: (.+)$/, 'Items: $1', 'Itens: $1'],
+  [/^Compras: (.+)$/, 'Items: $1', 'Compras: $1'],
+  [/^\(Op: (.+)\)$/, '(Op: $1)', '(Op: $1)'],
+  [/^= igual que (.+)$/, '= same as $1', '= igual a $1'],
+  [/^vs (.+) \($/, 'vs $1 (', 'vs $1 ('],
+  [/^Sin datos de (.+)$/, 'No data for $1', 'Sem dados de $1'],
+  [/^Desde el lunes (\d+)$/, 'Since Monday $1', 'Desde segunda $1'],
+  [/^(\d+) día\(s\) transcurridos$/, '$1 day(s) so far', '$1 dia(s) até agora'],
+  [/^(\d+) día\(s\) del mes$/, '$1 day(s) in the month', '$1 dia(s) do mês'],
+  [/^A este ritmo cierras el mes en (.+)$/, 'At this pace you\'ll end the month at $1', 'Neste ritmo você fecha o mês em $1'],
+  [/^(\d+) en alerta$/, '$1 on alert', '$1 em alerta'],
+  [/^Procesar Pago: (.+)$/, 'Process Payment: $1', 'Processar Pagamento: $1'],
+  [/^Procesar Cuota: (.+)$/, 'Process Installment: $1', 'Processar Parcela: $1'],
+  [/^Ajustar (.+)$/, 'Adjust $1', 'Ajustar $1'],
+  [/^FinVault calcula un saldo de (.+)\. Escribe lo que muestra tu banco y se corrige sin crear un movimiento\.$/,
+    'FinVault calculates a balance of $1. Enter what your bank shows and it\'s corrected without creating a transaction.',
+    'O FinVault calcula um saldo de $1. Digite o que o seu banco mostra e ele é corrigido sem criar uma movimentação.'],
+  [/^FinVault calcula un usado de (.+)\. Escribe lo que muestra tu banco y se corrige sin crear un movimiento\.$/,
+    'FinVault calculates $1 used. Enter what your bank shows and it\'s corrected without creating a transaction.',
+    'O FinVault calcula $1 usado. Digite o que o seu banco mostra e ele é corrigido sem criar uma movimentação.'],
+  [/^falta (.+)$/, '$1 left', 'falta $1'],
+  [/^(\d+) cuotas de (.+)$/, '$1 installments of $2', '$1 parcelas de $2'],
+  [/^(\d+) cuotas$/, '$1 installments', '$1 parcelas'],
+  [/^intereses (.+)$/, 'interest $1', 'juros $1'],
+  [/^\(total (.+)\)$/, '(total $1)', '(total $1)'],
+  [/^Ojo: (.+), menos que el precio\. La cuota debe ser lo que pagas cada mes\.$/, 'Note: $1, less than the price. The installment must be what you pay each month.', 'Atenção: $1, menos que o preço. A parcela deve ser o que você paga por mês.'],
+  [/^(.+) más$/, (_, a) => /^\d+$/.test(a) ? `${a} more` : null, (_, a) => /^\d+$/.test(a) ? `mais ${a}` : null],
+  [/^y (\d+) más$/, 'and $1 more', 'e mais $1'],
+  [/^y (\d+) abono\(s\) más$/, 'and $1 more payment(s)', 'e mais $1 pagamento(s)'],
+  [/^(\d+) días restantes$/, '$1 days left', '$1 dias restantes'],
+  [/^Tienda: (.+)$/, 'Store: $1', 'Loja: $1'],
+  [/^Compra: (.+)$/, 'Purchase: $1', 'Compra: $1'],
+  [/^Fin garantía$/, 'Warranty end', 'Fim da garantia'],
+  [/^Se exportaron (\d+) registros a Excel correctamente\.$/, '$1 records were exported to Excel.', '$1 registros foram exportados para o Excel.'],
+  [/^Meta: (.+)$/, 'Goal: $1', 'Meta: $1'],
+  [/^(\d+) seg$/, '$1 s', '$1 s'],
+  [/^(\d+) min$/, '$1 min', '$1 min'],
+  [/^Rol: (.+)$/, (_, a) => `Role: ${tx_(a)}`, (_, a) => `Função: ${tx_(a)}`]
+]);
+
+// --- Mensajes con datos ---
+fvAddPatterns([
+  [/^(Error [^:]+): (.+)$/s, (_, a, b) => { const r = fvBuscar(a); return r == null ? null : `${r}: ${b}`; }, (_, a, b) => { const r = fvBuscar(a); return r == null ? null : `${r}: ${b}`; }],
+  [/^La cuota del banco \((.+)\) × (\d+) cuotas da (.+), menos que el precio de (.+)\. Revisa la cuota: debe ser lo que pagas cada mes\.$/,
+    'The bank installment ($1) × $2 installments is $3, less than the price of $4. Check the installment: it must be what you pay each month.',
+    'A parcela do banco ($1) × $2 parcelas dá $3, menos que o preço de $4. Confira a parcela: deve ser o que você paga por mês.'],
+  [/^Llegaste al 100% de "(.+)" \((.+) de (.+)\)\.$/, (_, a, b, c) => `You reached 100% of "${tx_(a)}" (${b} of ${c}).`, (_, a, b, c) => `Você chegou a 100% de "${tx_(a)}" (${b} de ${c}).`],
+  [/^Vas en (\d+)% de "(.+)": te quedan (.+)\.$/, (_, a, b, c) => `You're at ${a}% of "${tx_(b)}": ${c} left.`, (_, a, b, c) => `Você está em ${a}% de "${tx_(b)}": restam ${c}.`],
+  [/^La tarjeta "(.+)" solo tiene (.+) de crédito disponible y el monto es (.+?)\.( Si ese saldo no es real, corrígelo con ⚖️ en Tarjetas y Cuentas\.)?$/,
+    (_, a, b, c, d) => `The card "${a}" only has ${b} of available credit and the amount is ${c}.` + (d ? ' If that balance isn\'t right, fix it with ⚖️ in Cards & Accounts.' : ''),
+    (_, a, b, c, d) => `O cartão "${a}" só tem ${b} de crédito disponível e o valor é ${c}.` + (d ? ' Se esse saldo não está certo, corrija com ⚖️ em Cartões e Contas.' : '')],
+  [/^"(.+)" solo tiene (.+) disponible y el monto es (.+?)\. Elige otra cuenta o registra primero el ingreso\.( Si ese saldo no es real, corrígelo con ⚖️ en Tarjetas y Cuentas\.)?$/,
+    (_, a, b, c, d) => `"${a}" only has ${b} available and the amount is ${c}. Choose another account or record the income first.` + (d ? ' If that balance isn\'t right, fix it with ⚖️ in Cards & Accounts.' : ''),
+    (_, a, b, c, d) => `"${a}" só tem ${b} disponível e o valor é ${c}. Escolha outra conta ou registre a receita primeiro.` + (d ? ' Se esse saldo não está certo, corrija com ⚖️ em Cartões e Contas.' : '')],
+  [/^Esta meta tiene (.+) ahorrados\. Primero transfiérelos a otra cuenta con "Pagar tarjeta \/ Transferir" y luego elimínala\.$/,
+    'This goal has $1 saved. First transfer it to another account with "Pay card / Transfer" and then delete it.',
+    'Esta meta tem $1 economizados. Primeiro transfira para outra conta com "Pagar cartão / Transferir" e depois exclua.'],
+  [/^¿Eliminar la meta "(.+)"\? Su cuenta de ahorro se archivará\.$/, 'Delete the goal "$1"? Its savings account will be archived.', 'Excluir a meta "$1"? A conta de economia será arquivada.'],
+  [/^¿Eliminar "(.+)"\? No tiene movimientos registrados\.$/, 'Delete "$1"? It has no transactions.', 'Excluir "$1"? Não tem movimentações.'],
+  [/^"(.+)" tiene (\d+) movimiento\(s\)\. Para no perder tu historial, la cuenta se archivará: deja de aparecer en listas y totales, pero sus movimientos se conservan\.$/,
+    '"$1" has $2 transaction(s). To keep your history, the account will be archived: it disappears from lists and totals, but its transactions are kept.',
+    '"$1" tem $2 movimentação(ões). Para não perder seu histórico, a conta será arquivada: deixa de aparecer em listas e totais, mas as movimentações são mantidas.'],
+  [/^Ya te abonaron (.+): el monto no puede ser menor\.$/, 'You\'ve already been paid $1: the amount can\'t be lower.', 'Você já recebeu $1: o valor não pode ser menor.'],
+  [/^El abono no puede ser mayor a lo que falta \((.+)\)\.$/, 'The payment can\'t be more than what\'s left ($1).', 'O pagamento não pode ser maior do que falta ($1).'],
+  [/^(.+) terminó de pagarte\. 🎉$/, '$1 has paid you back in full. 🎉', '$1 terminou de te pagar. 🎉'],
+  [/^Abono registrado\. Falta cobrar (.+)\.$/, 'Payment recorded. Still to collect: $1.', 'Pagamento registrado. Falta receber $1.'],
+  [/^¿Dar por perdido lo que falta de (.+)\? Se registrará (.+) como egreso de hoy \("Préstamo no cobrado"\)\. El saldo de tus cuentas no cambia, porque ese dinero ya salió cuando prestaste\. Podrás reabrirlo si te paga\.$/,
+    'Write off what $1 still owes? $2 will be recorded as today\'s expense ("Uncollected loan"). Your account balances don\'t change, because that money already left when you lent it. You can reopen it if they pay you.',
+    'Dar como perdido o que falta de $1? $2 será registrado como despesa de hoje ("Empréstimo não recebido"). O saldo das suas contas não muda, porque esse dinheiro já saiu quando você emprestou. Você pode reabrir se te pagarem.'],
+  [/^¿Reabrir el préstamo de (.+)\? Se quitará el egreso de (.+) que se registró al darlo por perdido\.$/,
+    'Reopen the loan to $1? The $2 expense recorded when it was written off will be removed.',
+    'Reabrir o empréstimo de $1? A despesa de $2 registrada ao dá-lo como perdido será removida.'],
+  [/^¿Eliminar el préstamo a (.+)\? También se borrarán sus (\d+) movimiento\(s\) \(préstamo, abonos o pérdida\) y los saldos de tus cuentas volverán a como estaban\.$/,
+    'Delete the loan to $1? Its $2 transaction(s) (loan, payments or loss) will also be deleted and your account balances will go back to how they were.',
+    'Excluir o empréstimo a $1? Suas $2 movimentações (empréstimo, pagamentos ou perda) também serão excluídas e os saldos das suas contas voltarão a como estavam.'],
+  [/^¿Eliminar el préstamo a (.+)\?$/, 'Delete the loan to $1?', 'Excluir o empréstimo a $1?'],
+  [/^Usuario (.+) creado correctamente\.$/, 'User $1 created.', 'Usuário $1 criado.'],
+  [/^Perfil actualizado, pero falló el restablecimiento de clave: (.+)$/, 'Profile updated, but the password reset failed: $1', 'Perfil atualizado, mas a redefinição de senha falhou: $1']
+]);
+
+// Prefijos de error ("Error al guardar: ..." se traduce aparte del detalle técnico)
+fvAdd([
+  ['Error al guardar', 'Error saving', 'Erro ao salvar'],
+  ['Error al guardar movimiento', 'Error saving transaction', 'Erro ao salvar movimentação'],
+  ['Error al eliminar', 'Error deleting', 'Erro ao excluir'],
+  ['Error subiendo archivo', 'Error uploading file', 'Erro ao enviar arquivo'],
+  ['Error al guardar pago recurrente', 'Error saving recurring payment', 'Erro ao salvar pagamento recorrente'],
+  ['Error al guardar deuda', 'Error saving debt', 'Erro ao salvar dívida'],
+  ['Error al procesar pago', 'Error processing payment', 'Erro ao processar pagamento'],
+  ['Error al guardar el presupuesto', 'Error saving the budget', 'Erro ao salvar o orçamento'],
+  ['Error al guardar la cuenta', 'Error saving the account', 'Erro ao salvar a conta'],
+  ['Error al archivar', 'Error archiving', 'Erro ao arquivar'],
+  ['Error al ajustar', 'Error adjusting', 'Erro ao ajustar'],
+  ['Error al registrar', 'Error recording', 'Erro ao registrar'],
+  ['Error al guardar la meta', 'Error saving the goal', 'Erro ao salvar a meta'],
+  ['Error al crear la cuenta de la meta', 'Error creating the goal\'s account', 'Erro ao criar a conta da meta'],
+  ['Error al crear la meta', 'Error creating the goal', 'Erro ao criar a meta'],
+  ['Error al registrar el préstamo', 'Error recording the loan', 'Erro ao registrar o empréstimo'],
+  ['Error al descontar de la cuenta', 'Error deducting from the account', 'Erro ao descontar da conta'],
+  ['Error al registrar el abono', 'Error recording the payment', 'Erro ao registrar o pagamento'],
+  ['Error al registrar la pérdida', 'Error recording the loss', 'Erro ao registrar a perda'],
+  ['Error al actualizar el préstamo', 'Error updating the loan', 'Erro ao atualizar o empréstimo'],
+  ['Error al reabrir', 'Error reopening', 'Erro ao reabrir'],
+  ['Error al guardar garantía', 'Error saving warranty', 'Erro ao salvar garantia'],
+  ['Error al eliminar garantía', 'Error deleting warranty', 'Erro ao excluir garantia'],
+  ['Error al crear usuario', 'Error creating user', 'Erro ao criar usuário'],
+  ['Error al guardar perfil', 'Error saving profile', 'Erro ao salvar perfil'],
+  ['Error al actualizar perfil', 'Error updating profile', 'Erro ao atualizar perfil'],
+  ['Error al cambiar contraseña', 'Error changing password', 'Erro ao alterar senha']
+]);
+fvAdd([
+  ['días', 'days', 'dias'],
+  ['día(s)', 'day(s)', 'dia(s)']
+]);
+fvAdd([
+  ['Cambiar clave', 'Change password', 'Alterar senha'],
+  ['Cerrar sesión', 'Log out', 'Sair']
+]);
+fvAdd([
+  ['Tema', 'Theme', 'Tema'],
+  ['Automático (del sistema)', 'Automatic (system)', 'Automático (do sistema)'],
+  ['Claro', 'Light', 'Claro'],
+  ['Oscuro', 'Dark', 'Escuro'],
+  ['Tema, idioma y moneda', 'Theme, language & currency', 'Tema, idioma e moeda']
+]);
+fvAdd([
+  ['Usa el saldo de', 'Uses the balance of', 'Usa o saldo de'],
+  ['— Tiene su propio saldo —', '— Has its own balance —', '— Tem saldo próprio —'],
+  ['Ej. Yape descuenta de tu cuenta BCP: ambas muestran el mismo saldo y cada gasto con Yape baja el saldo de BCP.', 'E.g. Yape draws from your BCP account: both show the same balance and every Yape expense lowers the BCP balance.', 'Ex. o Yape desconta da sua conta BCP: as duas mostram o mesmo saldo e cada gasto com Yape reduz o saldo do BCP.'],
+  ['Para vincular una billetera primero corre el script 07_billetera_vinculada.sql en Supabase.', 'To link a wallet, first run the 07_billetera_vinculada.sql script in Supabase.', 'Para vincular uma carteira, primeiro execute o script 07_billetera_vinculada.sql no Supabase.'],
+  ['Falta un paso', 'One step missing', 'Falta um passo']
+]);
+fvAddPatterns([
+  [/^🔗 Usa el saldo de (.+)$/, '🔗 Uses the balance of $1', '🔗 Usa o saldo de $1']
+]);

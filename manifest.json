@@ -1,8 +1,8 @@
 {
-  "name": "FinVault • Control Financiero",
+  "name": "FinVault • Gestión Financiera",
   "short_name": "FinVault",
-  "start_url": "/finvault/",
-  "scope": "/finvault/",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0F172A",
   "theme_color": "#0F172A",
