@@ -287,3 +287,11 @@ html.dark #pref-menu, html.dark #user-menu { background: #1E293B; backdrop-filte
     margin-top: 0 !important;
   }
 }
+
+/* Reglas de contraseña (se marcan en verde al cumplirse) */
+.fv-reglas li { color: #94A3B8; }
+.fv-reglas li::before { content: "○ "; }
+.fv-reglas li.ok { color: #10B981; }
+.fv-reglas li.ok::before { content: "✓ "; }
+html.light .fv-reglas li { color: #64748B; }
+html.light .fv-reglas li.ok { color: #059669; }
