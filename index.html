@@ -1,19 +1,31 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="light">
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FinVault • Control Financiero & Bóveda</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FinVault • Gestión Financiera</title>
+  <meta name="theme-color" content="#0F172A" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0F172A" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="assets/css/styles.css" />
+  <script>
+    // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
+    (function () {
+      var p = localStorage.getItem('fv-theme');
+      var t = (p === 'light' || p === 'dark') ? p
+        : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.className = t;
+      if (localStorage.getItem('fv-hide-amounts') === '1') document.documentElement.classList.add('fv-hide-amounts');
+    })();
+  </script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js');
@@ -21,24 +33,26 @@
   </script>
 </head>
 
-<body class="min-h-screen flex flex-col">
+<body class="bg-[#0F172A] text-slate-100 min-h-screen antialiased">
 
-  <!-- LOGIN -->
-  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-8 shadow-2xl">
-      <div class="flex items-center justify-center gap-3 mb-6">
+  <!-- PANTALLA DE LOGIN -->
+  <section id="auth-screen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="fv-card w-full max-w-sm p-6 space-y-6">
+      <div class="flex items-center gap-3">
         <div
-          class="w-12 h-12 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-2xl">
-          🔐</div>
+          class="fv-logo w-11 h-11 rounded-xl flex items-center justify-center font-bold text-lg">
+          FV
+        </div>
         <div>
-          <h1 class="text-2xl font-bold tracking-tight text-white">FinVault</h1>
-          <p class="text-xs text-slate-400">Finanzas del Hogar & Bóveda Segura</p>
+          <h1 class="text-xl font-bold text-white tracking-tight">FinVault</h1>
+          <p class="text-xs text-slate-400">Control Financiero & Patrimonio</p>
         </div>
       </div>
+
       <form id="login-form" class="space-y-4">
         <div>
-          <label class="fv-label">Correo electrónico</label>
-          <input type="email" id="login-email" required placeholder="tu-correo@gmail.com" class="no-emoji fv-input" />
+          <label class="fv-label" for="login-email">Correo electrónico</label>
+          <input type="email" id="login-email" required placeholder="tu@correo.com" class="fv-input" />
         </div>
         <div>
           <label class="fv-label" for="login-password">Contraseña</label>
@@ -46,443 +60,1630 @@
             <input type="password" id="login-password" required placeholder="••••••••" class="fv-input pr-10" />
             <button type="button" id="toggle-password-btn" onclick="togglePasswordVisibility()"
               aria-label="Mostrar contraseña" aria-pressed="false"
-              class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-emerald-400 transition focus:outline-none">
-              <!-- Ícono Ojo Abierto (Acción: Mostrar) -->
-              <svg id="eye-icon-show" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-blue-400 transition">
+              <svg id="eye-icon-show" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
               </svg>
-              <!-- Ícono Ojo Tachado (Acción: Ocultar) -->
-              <svg id="eye-icon-hide" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+              <svg id="eye-icon-hide" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 hidden" fill="none"
+                viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
               </svg>
             </button>
           </div>
         </div>
-        <button type="submit" id="btn-login"
-          class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-xl transition text-sm">
-          Ingresar a FinVault
-        </button>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full fv-btn-blue py-2.5">Ingresar</button>
       </form>
-      <p id="login-error" class="text-rose-400 text-xs text-center mt-4 hidden"></p>
     </div>
-  </div>
+  </section>
 
-  <!-- APP PRINCIPAL -->
-  <div id="app-screen" class="hidden flex-1 flex flex-col">
-    <header class="glass-card sticky top-0 z-30 border-b border-slate-800">
-      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <div
-            class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-bold text-emerald-400">
-            FV</div>
-          <div>
-            <h1 class="text-base font-bold text-white leading-tight">FinVault</h1>
-            <p id="user-email-display" class="text-xs text-slate-400">Cargando...</p>
+  <!-- CONTENEDOR PRINCIPAL -->
+  <section id="app-screen" class="hidden min-h-screen flex flex-col">
+    <!-- HEADER SUPERIOR -->
+    <header class="sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800">
+      <div class="px-3 sm:px-4 py-3 flex items-center justify-between gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button type="button" onclick="toggleSidebar()" aria-label="Alternar menú"
+            class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24"
+              stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div class="flex items-center gap-2">
+            <div
+              class="fv-logo w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs">
+              FV
+            </div>
+            <span class="hidden sm:inline font-bold text-white text-base tracking-tight">FinVault</span>
           </div>
         </div>
-        <div class="flex items-center gap-2">
-          <input type="month" id="month-filter"
-            class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:border-emerald-500 outline-none" />
-          <button onclick="logout()"
-            class="bg-slate-800 hover:bg-rose-950/70 hover:text-rose-300 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-medium transition">Salir</button>
+
+        <!-- Selector de Mes (se mantiene en su ubicación superior) -->
+        <div class="flex flex-1 sm:flex-none justify-end items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <button type="button" id="hide-amounts-btn" onclick="toggleHideAmounts()" title="Ocultar montos"
+            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700">👁</button>
+          <button type="button" id="theme-toggle-btn" onclick="toggleTheme()" title="Cambiar a modo oscuro"
+            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700">🌙</button>
+          <div class="relative shrink-0">
+            <button type="button" id="pref-btn" onclick="togglePrefMenu(event)" title="Tema, idioma y moneda"
+              class="h-8 min-w-[2rem] px-2 rounded-lg bg-slate-800 border border-slate-700 text-xs flex items-center justify-center gap-1 whitespace-nowrap hover:bg-slate-700">🌐 <span id="pref-btn-label" class="hidden sm:inline" data-no-i18n>ES · S/</span></button>
+            <div id="pref-menu" class="hidden fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-64 fv-card p-3 space-y-3 shadow-xl z-50">
+              <div>
+                <label class="fv-label" for="pref-tema">Tema</label>
+                <select id="pref-tema" onchange="setThemePref(this.value)" class="fv-input">
+                  <option value="auto">Automático (del sistema)</option>
+                  <option value="light">Claro</option>
+                  <option value="dark">Oscuro</option>
+                </select>
+              </div>
+              <div>
+                <label class="fv-label" for="pref-lang">Idioma</label>
+                <select id="pref-lang" onchange="setFvLang(this.value)" class="fv-input" data-no-i18n></select>
+              </div>
+              <div>
+                <label class="fv-label" for="pref-moneda">Moneda</label>
+                <select id="pref-moneda" onchange="setFvMoneda(this.value)" class="fv-input" data-no-i18n></select>
+              </div>
+              <p class="text-[11px] text-slate-400">La moneda solo cambia el símbolo que ves: tus montos no se convierten.</p>
+            </div>
+          </div>
+          <input type="month" id="month-selector"
+            class="min-w-0 flex-1 sm:flex-none max-w-[11rem] sm:max-w-none bg-slate-800 border border-slate-700 text-slate-100 text-xs rounded-lg px-2 sm:px-2.5 py-1.5 focus:outline-none focus:border-emerald-500" />
+
+          <!-- Perfil y Salida en Desktop (en móvil van dentro del sidebar) -->
+          <div class="hidden md:flex items-center gap-2.5 pl-2 border-l border-slate-800">
+            <div class="relative">
+              <button type="button" id="user-menu-btn" onclick="toggleUserMenu(event)" aria-haspopup="true"
+                class="fv-user-pill flex items-center gap-1.5 pl-3 pr-2 py-1 rounded-full text-xs font-medium transition">
+                <span id="header-user-name" data-no-i18n>Usuario</span>
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              <div id="user-menu" class="hidden absolute right-0 mt-2 w-52 fv-card p-1.5 shadow-xl z-50">
+                <button type="button" onclick="closeUserMenu(); openModal('change-pass-modal')"
+                  class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 text-left">🔑 <span>Cambiar clave</span></button>
+                <button type="button" onclick="closeUserMenu(); logout()"
+                  class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 text-left">🚪 <span>Cerrar sesión</span></button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <nav class="max-w-7xl mx-auto px-4 pb-2 flex gap-2 overflow-x-auto text-xs">
-        <button onclick="switchTab('dashboard')" id="tab-dashboard"
-          class="nav-tab bg-emerald-600 text-white px-4 py-2 rounded-xl font-medium whitespace-nowrap transition">📊
-          Resumen y Reportes</button>
-        <button onclick="switchTab('registro')" id="tab-registro"
-          class="nav-tab bg-slate-800/70 text-slate-300 hover:bg-slate-800 px-4 py-2 rounded-xl font-medium whitespace-nowrap transition">➕
-          Registrar Movimiento</button>
-        <button onclick="switchTab('recurrentes')" id="tab-recurrentes"
-          class="nav-tab bg-slate-800/70 text-slate-300 hover:bg-slate-800 px-4 py-2 rounded-xl font-medium whitespace-nowrap transition">🔄
-          Pagos Recurrentes & Cuotas</button>
-        <button onclick="switchTab('garantias')" id="tab-garantias"
-          class="nav-tab bg-slate-800/70 text-slate-300 hover:bg-slate-800 px-4 py-2 rounded-xl font-medium whitespace-nowrap transition">🛡️
-          Bóveda de Garantías</button>
-      </nav>
     </header>
 
-    <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
-      <!-- MÓDULO 1: DASHBOARD -->
-      <section id="view-dashboard" class="space-y-6">
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="glass-card rounded-2xl p-5">
-            <p class="text-xs text-slate-400">Ingresos del Mes</p>
-            <p id="kpi-ingresos" class="text-2xl font-bold text-emerald-400 mt-1">S/ 0.00</p>
-            <p id="kpi-ingresos-detalle" class="text-[11px] text-slate-400 mt-1">Johnn: S/ 0 • Yenifer: S/ 0</p>
+    <!-- LAYOUT CON SIDEBAR IZQUIERDO COLAPSABLE -->
+    <div class="flex-1 flex relative">
+      <!-- Overlay móvil -->
+      <div id="sidebar-backdrop" onclick="toggleSidebar(false)"
+        class="fixed inset-0 bg-slate-950/70 z-30 hidden md:hidden"></div>
+
+      <!-- Sidebar Izquierdo -->
+      <aside id="app-sidebar"
+        class="fixed md:sticky top-[63px] left-0 z-30 h-[calc(100vh-63px)] w-64 max-w-[85vw] bg-[#0B1221] border-r border-slate-800 flex flex-col justify-between transition-all duration-200 -translate-x-full md:translate-x-0 shrink-0">
+        <nav class="p-3 space-y-1.5 overflow-y-auto">
+          <button type="button" data-module="mod-resumen" onclick="switchModule('mod-resumen')"
+            class="nav-item active w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>📊</span>
+            <span>Resumen y Reportes</span>
+          </button>
+
+          <button type="button" data-module="mod-movimientos" onclick="switchModule('mod-movimientos')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>💸</span>
+            <span>Registrar Movimiento</span>
+          </button>
+
+          <button type="button" data-module="mod-tarjetas" onclick="switchModule('mod-tarjetas')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>💳</span>
+            <span>Tarjetas y Cuentas</span>
+          </button>
+
+          <button type="button" data-module="mod-presupuestos" onclick="switchModule('mod-presupuestos')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>🎯</span>
+            <span>Presupuestos</span>
+          </button>
+
+          <button type="button" data-module="mod-metas" onclick="switchModule('mod-metas')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>🐷</span>
+            <span>Metas de Ahorro</span>
+          </button>
+
+          <button type="button" data-module="mod-prestamos" onclick="switchModule('mod-prestamos')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>🤝</span>
+            <span>Lo que me deben</span>
+          </button>
+
+          <button type="button" data-module="mod-recurrentes" onclick="switchModule('mod-recurrentes')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>🗓️</span>
+            <span>Pagos Recurrentes y Deudas</span>
+          </button>
+
+          <button type="button" data-module="mod-garantias" onclick="switchModule('mod-garantias')"
+            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>🛡️</span>
+            <span>Bóveda de Garantías & Equipamiento</span>
+          </button>
+
+          <button type="button" id="nav-usuarios" data-module="mod-usuarios" onclick="switchModule('mod-usuarios')"
+            class="nav-item hidden w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+            <span>👥</span>
+            <span>Mantenimiento de Usuarios</span>
+          </button>
+        </nav>
+
+        <!-- Bloque de Usuario y Cerrar Sesión visible en Móviles dentro del Sidebar -->
+        <div class="p-3 border-t border-slate-800 md:hidden space-y-2.5 bg-slate-900/60">
+          <div class="px-2">
+            <p class="text-[11px] text-slate-400">Sesión activa</p>
+            <p id="mobile-user-name" data-no-i18n class="fv-user-pill inline-block max-w-full px-3 py-1 mt-1 rounded-full text-sm font-semibold truncate">Usuario</p>
           </div>
-          <div class="glass-card rounded-2xl p-5">
-            <p class="text-xs text-slate-400">Total Gastos del Mes</p>
-            <p id="kpi-gastos" class="text-2xl font-bold text-rose-400 mt-1">S/ 0.00</p>
-            <p id="kpi-gastos-count" class="text-[11px] text-slate-400 mt-1">0 movimientos registrados</p>
-          </div>
-          <div class="glass-card rounded-2xl p-5">
-            <p class="text-xs text-slate-400">Balance Disponible Real</p>
-            <p id="kpi-balance" class="text-2xl font-bold text-sky-400 mt-1">S/ 0.00</p>
-            <p id="kpi-balance-detalle" class="text-[11px] text-slate-400 mt-1">Saldo ant: S/ 0.00 • Mes: S/ 0.00</p>
-          </div>
-          <div class="glass-card rounded-2xl p-5">
-            <p class="text-xs text-slate-400">Gastos Hormiga</p>
-            <p id="kpi-hormiga" class="text-2xl font-bold text-amber-400 mt-1">S/ 0.00</p>
-            <p id="kpi-hormiga-pct" class="text-[11px] text-slate-400 mt-1">0.0% del total gastado</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="openModal('change-pass-modal')"
+              class="py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">
+              Cambiar Clave
+            </button>
+            <button type="button" onclick="logout()"
+              class="py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs font-medium border border-rose-500/30">
+              Cerrar Sesión
+            </button>
           </div>
         </div>
+      </aside>
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div class="glass-card rounded-2xl p-5">
-            <h3 class="text-xs font-semibold text-slate-300 mb-3">Gastos por Categoría</h3>
-            <div class="h-56 flex items-center justify-center"><canvas id="chartCategorias"></canvas></div>
-          </div>
-          <div class="glass-card rounded-2xl p-5">
-            <h3 class="text-xs font-semibold text-slate-300 mb-3">Ingresos por Persona</h3>
-            <div class="h-56 flex items-center justify-center"><canvas id="chartIngresos"></canvas></div>
-          </div>
-          <div class="glass-card rounded-2xl p-5">
-            <h3 class="text-xs font-semibold text-slate-300 mb-3">Distribución de Egresos</h3>
-            <div class="h-56 flex items-center justify-center"><canvas id="chartTipos"></canvas></div>
-          </div>
-        </div>
+      <!-- ÁREA DE CONTENIDO DE MÓDULOS -->
+      <main class="flex-1 p-4 md:p-6 max-w-6xl mx-auto w-full space-y-5 overflow-x-hidden">
 
-        <div class="glass-card rounded-2xl p-5">
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <!-- ================================================================ -->
+        <!-- MÓDULO 1: RESUMEN Y REPORTES (POR DEFECTO)                       -->
+        <!-- ================================================================ -->
+        <section id="mod-resumen" class="module-view space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold text-white">Historial de Movimientos del Mes</h3>
-              <p class="text-[11px] text-slate-400">Edición y eliminación permitidas durante 90 días; luego se bloquean
-                (🔒).</p>
+              <h2 class="text-lg font-bold text-white">Resumen y Reportes</h2>
+              <p class="text-xs text-slate-400">Panorama financiero consolidado del periodo seleccionado</p>
+            </div>
+          </div>
+
+          <!-- Registro rápido por texto -->
+          <div class="fv-card p-3 space-y-2">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <span class="text-lg" title="Registro rápido">⚡</span>
+              <input id="qe-input-res" type="text" autocomplete="off" oninput="stripEmojis(this)"
+                placeholder='Registro rápido: "25 almuerzo yape", "sueldo 4200 bcp", "1200 tv io 6 cuotas"'
+                class="fv-input flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-auto" />
+              <button type="button" onclick="quickEntrySave('res'); qeLimpiarSiGuardado();" class="fv-btn-primary flex-1 sm:flex-none">Guardar</button>
+              <button type="button" onclick="quickEntrySave('res', true)" class="fv-btn-secondary flex-1 sm:flex-none">Editar</button>
+            </div>
+            <div id="qe-preview-res"></div>
+          </div>
+
+          <!-- 4 Tarjetas KPI -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Ingresos del Mes</p>
+              <p id="kpi-ingresos" class="fv-amount text-2xl font-bold text-emerald-400 mt-1">S/ 0.00</p>
+              <p id="kpi-ingresos-sub" class="text-[11px] text-slate-400 mt-1">0 registros</p>
+              <p id="kpi-ingresos-cmp" class="text-[11px] mt-0.5"></p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Egresos / Gastos del Mes</p>
+              <p id="kpi-egresos" class="fv-amount text-2xl font-bold text-rose-400 mt-1">S/ 0.00</p>
+              <p id="kpi-egresos-sub" class="fv-amount text-[11px] text-slate-400 mt-1">0 registros</p>
+              <p id="kpi-egresos-cmp" class="text-[11px] mt-0.5"></p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Balance Disponible Real</p>
+              <p id="kpi-balance" class="fv-amount text-2xl font-bold text-white mt-1">S/ 0.00</p>
+              <p id="kpi-ahorro-pct" class="fv-amount text-[11px] text-slate-400 mt-1">Ahorro: 0.0%</p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Gastos Hormiga</p>
+              <p id="kpi-hormiga" class="fv-amount text-2xl font-bold text-amber-400 mt-1">S/ 0.00</p>
+              <p id="kpi-hormiga-sub" class="text-[11px] text-slate-400 mt-1">0% de los egresos</p>
+            </div>
+          </div>
+
+          <!-- Ritmo de gasto -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Gastado hoy</p>
+              <p id="ritmo-hoy" class="text-xl font-bold text-white mt-1">—</p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Esta semana</p>
+              <p id="ritmo-semana" class="text-xl font-bold text-white mt-1">—</p>
+              <p id="ritmo-semana-sub" class="text-[11px] text-slate-400 mt-1"></p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Promedio diario</p>
+              <p id="ritmo-diario" class="text-xl font-bold text-white mt-1">—</p>
+              <p id="ritmo-diario-sub" class="text-[11px] text-slate-400 mt-1"></p>
+            </div>
+            <div class="fv-card p-4">
+              <p class="text-xs text-slate-400">Promedio semanal</p>
+              <p id="ritmo-semanal" class="text-xl font-bold text-white mt-1">—</p>
+              <p id="ritmo-semanal-sub" class="fv-amount text-[11px] text-slate-400 mt-1"></p>
+            </div>
+          </div>
+
+          <!-- Próximos pagos (30 días) -->
+          <div class="fv-card p-4">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="text-sm font-semibold text-white">Próximos pagos</h3>
+              <span id="proximos-pagos-total" class="text-[11px] text-slate-400"></span>
+            </div>
+            <div id="proximos-pagos-list" class="divide-y divide-slate-800/80"></div>
+          </div>
+
+          <!-- Presupuestos del mes (se oculta si no hay presupuestos) -->
+          <div id="resumen-presupuestos-card" class="fv-card p-4 space-y-3 hidden">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-white">Presupuestos del mes</h3>
+              <div class="flex items-center gap-3">
+                <span id="resumen-presupuestos-alertas" class="text-[11px] text-slate-400"></span>
+                <button type="button" onclick="switchModule('mod-presupuestos')" class="text-[11px] text-emerald-400 hover:underline">Ver todos</button>
+              </div>
+            </div>
+            <div id="resumen-presupuestos" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          </div>
+
+          <!-- Reportes Visuales -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="fv-card p-4">
+              <h3 class="text-sm font-semibold text-white mb-3">Egresos por Categoría</h3>
+              <div class="h-56 flex items-center justify-center">
+                <canvas id="chart-categorias"></canvas>
+              </div>
+            </div>
+            <div class="fv-card p-4">
+              <h3 class="text-sm font-semibold text-white mb-3">Distribución de Gastos</h3>
+              <div class="h-56 flex items-center justify-center">
+                <canvas id="chart-clasificacion"></canvas>
+              </div>
+            </div>
+            <div class="fv-card p-4">
+              <h3 class="text-sm font-semibold text-white mb-3">Tipos de Ingresos</h3>
+              <div class="h-56 flex items-center justify-center">
+                <canvas id="chart-ingresos-tipo"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="fv-card p-4">
+              <h3 class="text-sm font-semibold text-white mb-3">Gasto por cuenta / tarjeta</h3>
+              <div class="h-56 flex items-center justify-center">
+                <canvas id="chart-cuentas"></canvas>
+              </div>
+            </div>
+            <div class="fv-card p-4 lg:col-span-2">
+              <h3 class="text-sm font-semibold text-white mb-3">Gasto por día</h3>
+              <div class="h-56">
+                <canvas id="chart-dias"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Historial Consolidado de Gastos e Ingresos -->
+          <div class="fv-card p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold text-white">Historial Consolidado (Movimientos, Recurrentes y Cuotas)</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="resumen-filter-origen" onchange="resetHistorialPage()" class="fv-input-sm">
+                  <option value="Todos">Todos los orígenes</option>
+                  <option value="Movimiento">Movimientos</option>
+                  <option value="Recurrente">Pagos Recurrentes</option>
+                  <option value="Deuda">Cuotas / Deudas</option>
+                </select>
+                <div class="flex items-center gap-1.5">
+                  <label for="resumen-page-size" class="text-[11px] text-slate-400">Mostrar:</label>
+                  <select id="resumen-page-size" onchange="resetHistorialPage()" class="fv-input-sm">
+                    <option value="10" selected>10</option>
+                    <option value="15">15</option>
+                    <option value="25">25</option>
+                    <option value="100">100</option>
+                  </select>
+                </div>
+                <button type="button" onclick="exportHistorialExcel()"
+                  class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 text-xs font-medium flex items-center gap-1.5 transition">
+                  <span>Exportar Excel</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="resumen-historial-list" class="divide-y divide-slate-800/80"></div>
+
+            <!-- Controles de Paginación -->
+            <div id="resumen-pagination-bar" class="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span id="resumen-page-info">Mostrando 0 de 0 registros</span>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-prev-page" onclick="changeHistorialPage(-1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                  Anterior
+                </button>
+                <span id="resumen-page-indicator" class="text-slate-200 font-medium">Página 1 de 1</span>
+                <button type="button" id="btn-next-page" onclick="changeHistorialPage(1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                  Siguiente
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- MÓDULO 2: REGISTRAR MOVIMIENTO                                   -->
+        <!-- ================================================================ -->
+        <section id="mod-movimientos" class="module-view hidden space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Registrar Movimiento</h2>
+            <p class="text-xs text-slate-400">Control diario de ingresos y egresos con detalle de compra y sustento</p>
+          </div>
+
+          <!-- Registro rápido por texto -->
+          <div class="fv-card p-3 space-y-2">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <span class="text-lg" title="Registro rápido">⚡</span>
+              <input id="qe-input-mov" type="text" autocomplete="off" oninput="stripEmojis(this)"
+                placeholder='Registro rápido: "25 almuerzo yape", "sueldo 4200 bcp", "1200 tv io 6 cuotas"'
+                class="fv-input flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-auto" />
+              <button type="button" onclick="quickEntrySave('mov'); qeLimpiarSiGuardado();" class="fv-btn-primary flex-1 sm:flex-none">Guardar</button>
+              <button type="button" onclick="quickEntrySave('mov', true)" class="fv-btn-secondary flex-1 sm:flex-none">Editar</button>
+            </div>
+            <div id="qe-preview-mov"></div>
+          </div>
+
+          <!-- Barra de Filtro Tipo + Paginación (Izquierda) y Botón Nuevo Movimiento (Derecha) -->
+          <div class="fv-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex items-center gap-2">
+                <label for="mov-filter-tipo" class="text-xs text-slate-400">Tipo:</label>
+                <select id="mov-filter-tipo" onchange="resetMovPage()" class="fv-input-sm">
+                  <option value="Todos">Todos</option>
+                  <option value="Egreso">Egreso</option>
+                  <option value="Ingreso">Ingreso</option>
+                  <option value="Transferencia">Transferencias</option>
+                </select>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <label for="mov-page-size" class="text-xs text-slate-400">Mostrar:</label>
+                <select id="mov-page-size" onchange="resetMovPage()" class="fv-input-sm">
+                  <option value="10" selected>10</option>
+                  <option value="15">15</option>
+                  <option value="25">25</option>
+                  <option value="100">100</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="button" onclick="openNewMovementModal()" class="fv-btn-primary">
+              + Nuevo movimiento
+            </button>
+          </div>
+
+          <!-- Bandeja de Movimientos con Paginación -->
+          <div class="fv-card p-4 space-y-3">
+            <div id="movimientos-bandeja" class="divide-y divide-slate-800/80"></div>
+
+            <div class="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span id="mov-page-info">Mostrando 0 de 0 registros</span>
+              <div class="flex items-center gap-2">
+                <button type="button" id="mov-prev-btn" onclick="changeMovPage(-1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                  Anterior
+                </button>
+                <span id="mov-page-indicator" class="text-slate-200 font-medium">Página 1 de 1</span>
+                <button type="button" id="mov-next-btn" onclick="changeMovPage(1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                  Siguiente
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- MÓDULO 3: PAGOS RECURRENTES Y DEUDAS (2 TABS + FILTROS + PAG.)   -->
+        <!-- ================================================================ -->
+        <section id="mod-recurrentes" class="module-view hidden space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Pagos Recurrentes y Deudas</h2>
+            <p class="text-xs text-slate-400">Programación mensual de servicios y amortización de deudas</p>
+          </div>
+
+          <!-- Tabs -->
+          <div class="flex border-b border-slate-800 gap-4">
+            <button type="button" id="tab-btn-recurrentes" onclick="switchRecurrentesTab('recurrentes')"
+              class="pb-2.5 text-xs font-semibold border-b-2 border-emerald-400 text-emerald-400 transition">
+              Pagos recurrentes
+            </button>
+            <button type="button" id="tab-btn-deudas" onclick="switchRecurrentesTab('deudas')"
+              class="pb-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+              Deudas
+            </button>
+          </div>
+
+          <!-- TAB 1: PAGOS RECURRENTES -->
+          <div id="tab-panel-recurrentes" class="space-y-4">
+            <div class="fv-card p-3.5 flex flex-wrap items-end justify-between gap-3">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
+                <div>
+                  <label class="fv-label">Desde (Día/Venc.)</label>
+                  <input type="date" id="rec-filter-desde" onchange="resetRecPage()" class="fv-input-sm w-full" />
+                </div>
+                <div>
+                  <label class="fv-label">Hasta (Día/Venc.)</label>
+                  <input type="date" id="rec-filter-hasta" onchange="resetRecPage()" class="fv-input-sm w-full" />
+                </div>
+                <div>
+                  <label class="fv-label">Tipo</label>
+                  <select id="rec-filter-tipo" onchange="resetRecPage()" class="fv-input-sm w-full">
+                    <option value="Todos">Todos</option>
+                    <option value="Egreso">Egreso</option>
+                    <option value="Ingreso">Ingreso</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="fv-label">Categoría</label>
+                  <select id="rec-filter-cat" onchange="resetRecPage()" class="fv-input-sm w-full">
+                    <option value="Todas">Todas</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="fv-label">Mostrar</label>
+                  <select id="rec-page-size" onchange="resetRecPage()" class="fv-input-sm w-full">
+                    <option value="10" selected>10</option>
+                    <option value="15">15</option>
+                    <option value="25">25</option>
+                    <option value="100">100</option>
+                  </select>
+                </div>
+              </div>
+              <button type="button" onclick="openRecurrenteModal()" class="fv-btn-primary shrink-0">
+                + Nuevo recurrente
+              </button>
+            </div>
+
+            <div class="fv-card p-4 space-y-3">
+              <div id="recurrentes-bandeja" class="space-y-2.5"></div>
+
+              <div class="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span id="rec-page-info">Mostrando 0 de 0 registros</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="rec-prev-btn" onclick="changeRecPage(-1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                    Anterior
+                  </button>
+                  <span id="rec-page-indicator" class="text-slate-200 font-medium">Página 1 de 1</span>
+                  <button type="button" id="rec-next-btn" onclick="changeRecPage(1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                    Siguiente
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: DEUDAS -->
+          <div id="tab-panel-deudas" class="hidden space-y-4">
+            <!-- Barra de Progreso Global de Deudas -->
+            <div class="fv-card p-4 space-y-2">
+              <div class="flex justify-between items-center text-xs">
+                <span class="font-semibold text-white">Avance General de Deudas</span>
+                <span id="deudas-global-pct" class="text-emerald-400 font-bold">0.0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                <div id="deudas-global-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+              </div>
+              <p id="deudas-global-texto" class="text-[11px] text-slate-400">Pagado S/ 0.00 de S/ 0.00</p>
+            </div>
+
+            <!-- Filtros, Paginación y Botón Nueva Deuda -->
+            <div class="fv-card p-3.5 flex flex-wrap items-end justify-between gap-3">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
+                <div>
+                  <label class="fv-label">Desde (Venc.)</label>
+                  <input type="date" id="deuda-filter-desde" onchange="resetDeudaPage()" class="fv-input-sm w-full" />
+                </div>
+                <div>
+                  <label class="fv-label">Hasta (Venc.)</label>
+                  <input type="date" id="deuda-filter-hasta" onchange="resetDeudaPage()" class="fv-input-sm w-full" />
+                </div>
+                <div>
+                  <label class="fv-label">Estado</label>
+                  <select id="deuda-filter-estado" onchange="resetDeudaPage()" class="fv-input-sm w-full">
+                    <option value="Todos">Todos</option>
+                    <option value="Activa">Activa</option>
+                    <option value="Pagada">Pagada</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="fv-label">Categoría</label>
+                  <select id="deuda-filter-cat" onchange="resetDeudaPage()" class="fv-input-sm w-full">
+                    <option value="Todas">Todas</option>
+                    <option value="Préstamo Bancario">Préstamo Bancario</option>
+                    <option value="Préstamo Familiar / Directo">Préstamo Familiar / Directo</option>
+                    <option value="Tarjeta de Crédito">Tarjeta de Crédito</option>
+                    <option value="Crédito Hipotecario">Crédito Hipotecario</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="fv-label">Mostrar</label>
+                  <select id="deuda-page-size" onchange="resetDeudaPage()" class="fv-input-sm w-full">
+                    <option value="10" selected>10</option>
+                    <option value="15">15</option>
+                    <option value="25">25</option>
+                    <option value="100">100</option>
+                  </select>
+                </div>
+              </div>
+              <button type="button" onclick="openDeudaModal()" class="fv-btn-primary shrink-0">
+                + Nueva deuda
+              </button>
+            </div>
+
+            <div class="fv-card p-4 space-y-3">
+              <div id="deudas-bandeja" class="space-y-3"></div>
+
+              <div class="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span id="deuda-page-info">Mostrando 0 de 0 registros</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="deuda-prev-btn" onclick="changeDeudaPage(-1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                    Anterior
+                  </button>
+                  <span id="deuda-page-indicator" class="text-slate-200 font-medium">Página 1 de 1</span>
+                  <button type="button" id="deuda-next-btn" onclick="changeDeudaPage(1)" class="fv-btn-secondary py-1 px-2.5 text-xs disabled:opacity-40">
+                    Siguiente
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- MÓDULO 4: BÓVEDA DE GARANTÍAS & EQUIPAMIENTO                     -->
+        <!-- ================================================================ -->
+        <section id="mod-tarjetas" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Tarjetas y Cuentas</h2>
+              <p class="text-xs text-slate-400">Saldo de cada cuenta, crédito usado y próximos pagos de tus tarjetas</p>
             </div>
             <div class="flex gap-2">
-              <select id="filter-tipo" onchange="renderTransactionsTable()"
-                class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200">
-                <option value="todos">Todos los tipos</option>
-                <option value="gasto">Solo Gastos</option>
-                <option value="ingreso">Solo Ingresos</option>
-              </select>
-              <select id="filter-responsable" onchange="renderTransactionsTable()"
-                class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200">
-                <option value="todos">Todos</option>
-                <option value="Johnn">Johnn</option>
-                <option value="Yenifer">Yenifer</option>
-                <option value="Compartido">Compartido</option>
-              </select>
+              <button type="button" onclick="openTransferModal()" class="fv-btn-secondary">⇄ Pagar tarjeta / Transferir</button>
+              <button type="button" onclick="openCuentaModal()" class="fv-btn-primary">+ Nueva cuenta</button>
             </div>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr class="border-b border-slate-800 text-slate-400">
-                  <th class="py-2.5 px-3">Fecha</th>
-                  <th class="py-2.5 px-3">Tipo / Clasif.</th>
-                  <th class="py-2.5 px-3">Categoría / Detalle</th>
-                  <th class="py-2.5 px-3">Resp.</th>
-                  <th class="py-2.5 px-3">Medio / Op.</th>
-                  <th class="py-2.5 px-3 text-right">Monto</th>
-                  <th class="py-2.5 px-3 text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="tx-table-body" class="divide-y divide-slate-800/60"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
-      <!-- MÓDULO 2: REGISTRAR MOVIMIENTO -->
-      <section id="view-registro" class="hidden">
-        <div class="glass-card max-w-2xl mx-auto rounded-2xl p-6">
-          <h2 class="text-base font-bold text-white">Registrar Ingreso o Gasto</h2>
-          <p class="text-xs text-slate-400 mb-5">Fecha permitida: desde 3 meses atrás hasta hoy (bloquea fechas
-            futuras).</p>
-          <form id="form-tx" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label class="fv-label">Tipo</label><select id="tx-tipo" required
-                  onchange="updateClasificacionOptions('tx-tipo', 'tx-clasificacion', 'tx-categoria')" class="fv-input">
-                  <option value="gasto">Gasto / Egreso</option>
-                  <option value="ingreso">Ingreso</option>
-                </select></div>
-              <div><label class="fv-label">Responsable</label><select id="tx-responsable" required class="fv-input">
-                  <option value="Johnn">Johnn</option>
-                  <option value="Yenifer">Yenifer</option>
-                  <option value="Compartido">Compartido</option>
-                </select></div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label class="fv-label">Clasificación</label><select id="tx-clasificacion" required
-                  class="fv-input"></select></div>
-              <div>
-                <label class="fv-label">Categoría</label>
-                <input type="text" id="tx-categoria" required list="categorias-gasto" class="no-emoji fv-input" />
-                <datalist id="categorias-gasto">
-                  <option value="Luz (Enel / Pluz)">
-                  <option value="Agua (Sedapal)">
-                  <option value="Internet Fibra (Win)">
-                  <option value="Mantenimiento Depa">
-                  <option value="Gas / Arbitrios">
-                  <option value="Alimentación / Súper">
-                  <option value="Comida / Antojos">
-                  <option value="Cuota Hipotecaria / Familiar">
-                  <option value="Transporte / Taxi">
-                  <option value="Salud / Gimnasio">
-                  <option value="Equipamiento Hogar">
-                </datalist>
-                <datalist id="categorias-ingreso">
-                  <option value="Sueldo Mensual">
-                  <option value="Gratificación / Bono">
-                  <option value="Freelance / Extra">
-                  <option value="Junta">
-                  <option value="Préstamo Recibido">
-                  <option value="Reembolso / Devolución">
-                </datalist>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><label class="fv-label">Monto (S/)</label><input type="number" id="tx-monto" step="0.01" min="0.01"
-                  required placeholder="0.00" class="fv-input" /></div>
-              <div><label class="fv-label">Fecha real pago/ingreso</label><input type="date" id="tx-fecha" required
-                  onchange="syncMesContableFromFecha()" class="fv-input" /></div>
-              <div><label class="fv-label">Aplicar a presupuesto</label><input type="month" id="tx-mes-contable"
-                  required class="fv-input" /></div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label class="fv-label">Medio de pago</label><select id="tx-medio" required class="fv-input">
-                  <option value="Yape">Yape</option>
-                  <option value="Plin">Plin</option>
-                  <option value="Scotiabank">Scotiabank</option>
-                  <option value="BCP">BCP</option>
-                  <option value="iO App">iO App</option>
-                  <option value="Interbank">Interbank</option>
-                  <option value="Efectivo">Efectivo</option>
-                </select></div>
-              <div><label class="fv-label">N.° de Operación (Solo números)</label><input type="text" id="tx-operacion"
-                  inputmode="numeric" pattern="[0-9]*" placeholder="Ej. 009482716" class="only-digits fv-input" /></div>
-            </div>
-            <div><label class="fv-label">Adjuntar Voucher (Foto o PDF)</label><input type="file" id="tx-voucher"
-                accept="image/*,.pdf"
-                class="fv-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200" />
-            </div>
-            <div><label class="fv-label">Nota o descripción (Sin emojis)</label><input type="text" id="tx-nota"
-                placeholder="Detalle adicional visible en el resumen" class="no-emoji fv-input" /></div>
-            <button type="submit" id="btn-save-tx"
-              class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-xl transition text-sm">Guardar
-              en FinVault</button>
-          </form>
-        </div>
-      </section>
+          <div id="tarjetas-resumen" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
 
-      <!-- MÓDULO 3: RECURRENTES & CUOTAS -->
-      <section id="view-recurrentes" class="hidden space-y-6">
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="glass-card rounded-2xl p-5 space-y-4">
-            <div class="flex items-center justify-between">
-              <div>
-                <h3 class="text-sm font-bold text-white">Pagos Recurrentes del Mes</h3>
-                <p class="text-[11px] text-slate-400">Edita el monto variable y presiona Pagar.</p>
-              </div>
-              <button onclick="openModal('modal-new-recurrent')"
-                class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-xl text-xs font-medium">+
-                Concepto</button>
-            </div>
-            <div id="recurrent-list" class="space-y-3"></div>
+          <div class="fv-card p-4 space-y-3">
+            <h3 class="text-sm font-semibold text-white">Tarjetas de crédito</h3>
+            <div id="tarjetas-credito-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
           </div>
-          <div class="glass-card rounded-2xl p-5 space-y-4">
-            <div class="flex items-center justify-between">
-              <div>
-                <h3 class="text-sm font-bold text-white">Deudas & Cuotas en Progreso</h3>
-                <p class="text-[11px] text-slate-400">Seguimiento de avance de amortización.</p>
-              </div>
-              <button onclick="openModal('modal-new-debt')"
-                class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded-xl text-xs font-medium">+ Deuda /
-                Meta</button>
-            </div>
-            <div id="debts-list" class="space-y-3"></div>
-          </div>
-        </div>
-      </section>
 
-      <!-- MÓDULO 4: BÓVEDA DE GARANTÍAS -->
-      <section id="view-garantias" class="hidden space-y-4">
-        <div class="glass-card rounded-2xl p-5">
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div id="compras-cuotas-card" class="fv-card p-4 hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold text-white">Compras en cuotas</h3>
+              <span id="compras-cuotas-total" class="text-[11px] text-slate-400"></span>
+            </div>
+            <div id="compras-cuotas-list" class="divide-y divide-slate-800/80"></div>
+          </div>
+
+          <div class="fv-card p-4 space-y-3">
+            <h3 class="text-sm font-semibold text-white">Débito, billeteras y efectivo</h3>
+            <div id="cuentas-list" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+          </div>
+        </section>
+
+        <section id="mod-presupuestos" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-bold text-white">Bóveda de Garantías & Equipamiento</h3>
-              <p class="text-[11px] text-slate-400">Acepta fechas pasadas (&lt;= hoy). Editable durante 90 días.</p>
+              <h2 class="text-lg font-bold text-white">Presupuestos</h2>
+              <p class="text-xs text-slate-400">Límites mensuales para el total, una clasificación o una categoría. Avisan al 80% y al 100%.</p>
             </div>
-            <button onclick="openWarrantyModal()"
-              class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-semibold">+
-              Registrar Equipo</button>
+            <button type="button" onclick="openPresupuestoModal()" class="fv-btn-primary">+ Nuevo presupuesto</button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr class="border-b border-slate-800 text-slate-400">
-                  <th class="py-2.5 px-3">Equipo / Marca</th>
-                  <th class="py-2.5 px-3">Tienda</th>
-                  <th class="py-2.5 px-3">Inicio Garantía</th>
-                  <th class="py-2.5 px-3">Vencimiento</th>
-                  <th class="py-2.5 px-3">Estado</th>
-                  <th class="py-2.5 px-3 text-center">Documentos</th>
-                  <th class="py-2.5 px-3 text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="warranties-table-body" class="divide-y divide-slate-800/60"></tbody>
-            </table>
+          <div class="fv-card p-4 space-y-4">
+            <div id="presupuestos-list" class="space-y-4"></div>
+            <div id="presupuestos-inactivos"></div>
           </div>
-        </div>
-      </section>
-    </main>
-  </div>
+          <p class="text-[11px] text-slate-500">Solo cuentan los egresos con "Aplicar a presupuesto" marcado. Los pagos de tarjeta y transferencias no cuentan.</p>
+        </section>
 
-  <!-- MODALES -->
-  <div id="modal-detail-tx" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-6 space-y-4">
-      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-        <h3 class="text-sm font-bold text-white">Detalle del Movimiento</h3><button
-          onclick="closeModal('modal-detail-tx')" class="text-slate-400 hover:text-white text-lg">&times;</button>
-      </div>
-      <div id="detail-tx-content" class="space-y-2 text-xs text-slate-300"></div>
-      <div class="pt-2 flex justify-end"><button onclick="closeModal('modal-detail-tx')"
-          class="bg-slate-800 px-4 py-2 rounded-xl text-xs">Cerrar</button></div>
+        <section id="mod-metas" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Metas de Ahorro</h2>
+              <p class="text-xs text-slate-400">Cada meta tiene su cuenta de ahorro. Aportar es transferir dinero a ella: no cuenta como gasto.</p>
+              <p id="metas-resumen" class="text-[11px] text-slate-400 mt-1"></p>
+            </div>
+            <button type="button" onclick="openMetaModal()" class="fv-btn-primary">+ Nueva meta</button>
+          </div>
+          <div id="metas-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div id="metas-cumplidas" class="fv-card p-4 hidden divide-y divide-slate-800/80"></div>
+        </section>
+
+        <section id="mod-prestamos" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Lo que me deben</h2>
+              <p class="text-xs text-slate-400">Prestar y cobrar mueven el saldo de tus cuentas, pero no cuentan como gasto ni ingreso.</p>
+              <p id="prestamos-resumen" class="text-[11px] text-slate-400 mt-1"></p>
+            </div>
+            <button type="button" onclick="openPrestamoModal()" class="fv-btn-primary">+ Nuevo préstamo</button>
+          </div>
+          <div id="prestamos-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div id="prestamos-cerrados" class="fv-card p-4 hidden divide-y divide-slate-800/80"></div>
+        </section>
+
+        <section id="mod-garantias" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Bóveda de Garantías & Equipamiento</h2>
+              <p class="text-xs text-slate-400">Resguardo digital de equipos, modelos, boletas y certificados de
+                garantía</p>
+            </div>
+            <button type="button" onclick="openModal('warranty-modal')" class="fv-btn-primary">
+              + Registrar Equipo
+            </button>
+          </div>
+
+          <div class="fv-card p-4">
+            <div id="garantias-bandeja" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- MÓDULO 5: MANTENIMIENTO DE USUARIOS (SOLO SUPERADMIN)            -->
+        <!-- ================================================================ -->
+        <!-- ================================================================ -->
+        <!-- MÓDULO 5: MANTENIMIENTO DE USUARIOS (SOLO SUPERADMIN)            -->
+        <!-- ================================================================ -->
+        <section id="mod-usuarios" class="module-view hidden space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Mantenimiento de Usuarios</h2>
+            <p class="text-xs text-slate-400">Gestión de accesos operativos, perfiles y restablecimiento de contraseñas
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form id="create-user-form" class="fv-card p-4 space-y-3">
+              <h3 class="text-sm font-semibold text-emerald-400">Crear Nuevo Usuario</h3>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="fv-label">Primer Nombre</label>
+                  <input type="text" id="new-user-nombre" required placeholder="Ej. Yenifer" class="fv-input" />
+                </div>
+                <div>
+                  <label class="fv-label">Apellido</label>
+                  <input type="text" id="new-user-apellido" required placeholder="Ej. Rabanal" class="fv-input" />
+                </div>
+              </div>
+              <div>
+                <label class="fv-label">Correo Electrónico</label>
+                <input type="email" id="new-user-email" required placeholder="usuario@correo.com" class="fv-input" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="fv-label">Contraseña (mín. 6)</label>
+                  <input type="password" id="new-user-pass" minlength="6" required placeholder="••••••"
+                    class="fv-input" />
+                </div>
+                <div>
+                  <label class="fv-label">Rol</label>
+                  <select id="new-user-rol" class="fv-input">
+                    <option value="Usuario">Usuario</option>
+                    <option value="Superadmin">Superadmin</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="w-full fv-btn-primary">Registrar Usuario</button>
+            </form>
+
+            <div class="fv-card p-4 space-y-3">
+              <h3 class="text-sm font-semibold text-white">Usuarios Registrados</h3>
+              <div id="users-list" class="space-y-2.5"></div>
+            </div>
+          </div>
+
+          <!-- MÉTRICAS DE USO Y FRECUENCIA POR USUARIO -->
+          <div class="fv-card p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-semibold text-white">Actividad, Conectividad y Frecuencia de Uso</h3>
+                <p class="text-[11px] text-slate-400">Resumen de inicios de sesión y tiempo activo por usuario operativo
+                </p>
+              </div>
+              <button type="button" onclick="loadAuditMetrics()" class="fv-btn-secondary py-1.5 px-3 text-xs">
+                Actualizar
+              </button>
+            </div>
+            <div id="audit-summary-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+          </div>
+
+          <!-- BITÁCORA DETALLADA DE CONEXIONES -->
+          <div class="fv-card p-4 space-y-2.5">
+            <h3 class="text-sm font-semibold text-white">Historial Reciente de Conexiones</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800 text-slate-400">
+                    <th class="py-2 pr-3">Usuario</th>
+                    <th class="py-2 pr-3">Inicio de Sesión</th>
+                    <th class="py-2 pr-3">Última Actividad</th>
+                    <th class="py-2 text-right">Tiempo Conectado</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-logs-tbody" class="divide-y divide-slate-800/70"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
     </div>
-  </div>
+  </section>
 
-  <div id="modal-edit-tx" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-6 space-y-4">
+  <!-- ====================================================================== -->
+  <!-- MODAL 1: REGISTRAR / EDITAR INGRESO O EGRESO                           -->
+  <!-- ====================================================================== -->
+  <div id="tx-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-        <h3 class="text-sm font-bold text-white">Editar Movimiento</h3><button onclick="closeModal('modal-edit-tx')"
-          class="text-slate-400 hover:text-white text-lg">&times;</button>
+        <h3 id="tx-modal-title" class="text-base font-bold text-white">Registrar Ingreso o Egreso</h3>
+        <button type="button" onclick="closeModal('tx-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
       </div>
-      <form id="form-edit-tx" class="space-y-3">
-        <input type="hidden" id="edit-id" />
+      <form id="tx-form" class="space-y-3 mt-3">
+        <input type="hidden" id="tx-edit-id" />
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Tipo</label><select id="edit-tipo"
-              onchange="updateClasificacionOptions('edit-tipo', 'edit-clasificacion', 'edit-categoria')"
-              class="fv-input-sm">
-              <option value="gasto">Gasto / Egreso</option>
-              <option value="ingreso">Ingreso</option>
-            </select></div>
-          <div><label class="fv-label">Responsable</label><select id="edit-responsable" class="fv-input-sm">
-              <option value="Johnn">Johnn</option>
-              <option value="Yenifer">Yenifer</option>
-              <option value="Compartido">Compartido</option>
-            </select></div>
+          <div>
+            <label class="fv-label" for="tx-tipo">Tipo</label>
+            <select id="tx-tipo" onchange="onTxTipoChange()" class="fv-input">
+              <option value="Egreso">Egreso</option>
+              <option value="Ingreso">Ingreso</option>
+            </select>
+          </div>
+          <div>
+            <label class="fv-label" for="tx-fecha">Fecha real egreso/ingreso</label>
+            <input type="date" id="tx-fecha" required class="fv-input" />
+          </div>
         </div>
+
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Clasificación</label><select id="edit-clasificacion"
-              class="fv-input-sm"></select></div>
-          <div><label class="fv-label">Monto (S/)</label><input type="number" id="edit-monto" step="0.01" min="0.01"
-              required class="fv-input-sm" /></div>
+          <div>
+            <label class="fv-label" for="tx-clasificacion">Clasificación</label>
+            <select id="tx-clasificacion" onchange="onTxClasificacionChange()" class="fv-input"></select>
+          </div>
+          <div>
+            <label class="fv-label" for="tx-categoria">Categoría</label>
+            <select id="tx-categoria" onchange="onTxCategoriaChange()" class="fv-input"></select>
+          </div>
         </div>
+
+        <!-- Campo dinámico para detallar productos en compras de Mercado / Supermercado / Tienda -->
+        <div id="tx-items-wrapper" class="hidden">
+          <label class="fv-label" for="tx-detalle-items">Detalle de productos comprados</label>
+          <input type="text" id="tx-detalle-items" placeholder="Ej. Pollo, arroz, leche, verduras..."
+            class="fv-input" />
+        </div>
+
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Categoría</label><input type="text" id="edit-categoria" list="categorias-gasto"
-              required class="no-emoji fv-input-sm" /></div>
-          <div><label class="fv-label">Mes Presupuestal</label><input type="month" id="edit-mes-contable" required
-              class="fv-input-sm" /></div>
+          <div>
+            <label class="fv-label" for="tx-monto">Monto (S/)</label>
+            <input type="number" step="0.01" min="0.01" id="tx-monto" required placeholder="0.00" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="tx-medio-pago">Cuenta / tarjeta</label>
+            <select id="tx-medio-pago" class="fv-input cuenta-select"></select>
+          </div>
         </div>
+
+        <!-- Cuotas: solo para egresos con tarjeta de crédito -->
+        <div id="tx-cuotas-wrapper" class="hidden space-y-1">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="fv-label" for="tx-cuotas">Cuotas</label>
+              <input type="number" id="tx-cuotas" min="1" max="36" step="1" value="1" class="fv-input" />
+            </div>
+            <div id="tx-cuota-monto-wrap" class="hidden">
+              <label class="fv-label" for="tx-cuota-monto">Cuota del banco (opcional)</label>
+              <input type="number" id="tx-cuota-monto" min="0" step="0.01" placeholder="Si tiene intereses" class="fv-input" />
+            </div>
+          </div>
+          <p id="tx-cuotas-hint" class="text-[11px] text-slate-400"></p>
+        </div>
+
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Medio de Pago</label><select id="edit-medio" class="fv-input-sm">
-              <option value="Yape">Yape</option>
-              <option value="Plin">Plin</option>
-              <option value="Scotiabank">Scotiabank</option>
-              <option value="BCP">BCP</option>
-              <option value="iO App">iO App</option>
-              <option value="Interbank">Interbank</option>
-              <option value="Efectivo">Efectivo</option>
-            </select></div>
-          <div><label class="fv-label">N.° Operación</label><input type="text" id="edit-operacion" inputmode="numeric"
-              pattern="[0-9]*" class="only-digits fv-input-sm" /></div>
+          <div>
+            <label class="fv-label" for="tx-num-operacion">N° operación (letras/números)</label>
+            <input type="text" id="tx-num-operacion" pattern="[A-Za-z0-9\-]*" placeholder="Ej. YP98421A"
+              class="fv-input uppercase" />
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+              <input type="checkbox" id="tx-aplicar-presupuesto" checked
+                class="rounded border-slate-600 bg-slate-800 text-emerald-500" />
+              <span>Aplicar a presupuesto</span>
+            </label>
+          </div>
         </div>
-        <div><label class="fv-label">Nota / Descripción</label><input type="text" id="edit-nota"
-            class="no-emoji fv-input-sm" /></div>
+
+        <!-- Adjuntar Voucher (Foto o PDF) -->
+        <div>
+          <label class="fv-label" for="tx-voucher-file">Adjuntar Voucher (Foto o PDF)</label>
+          <div class="flex items-center gap-2">
+            <label for="tx-voucher-file"
+              class="flex-1 cursor-pointer flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/90 border border-dashed border-slate-600 hover:border-emerald-400 text-xs text-slate-300 transition">
+              <span id="tx-voucher-label" class="truncate">Seleccionar o cambiar archivo...</span>
+              <span class="text-emerald-400 font-semibold shrink-0 ml-2">📎 Subir</span>
+            </label>
+            <input type="file" id="tx-voucher-file" accept="image/*,.pdf" class="hidden"
+              onchange="updateFileLabel(this, 'tx-voucher-label')" />
+          </div>
+          <input type="hidden" id="tx-voucher-existing" />
+        </div>
+
+        <div>
+          <label class="fv-label" for="tx-nota">Nota (texto sin emojis)</label>
+          <input type="text" id="tx-nota" oninput="stripEmojis(this)" placeholder="Observación adicional..."
+            class="fv-input" />
+        </div>
+
         <div class="flex justify-end gap-2 pt-2">
-          <button type="button" onclick="closeModal('modal-edit-tx')"
-            class="bg-slate-800 px-4 py-2 rounded-xl text-xs">Cancelar</button>
-          <button type="submit" class="bg-emerald-600 px-4 py-2 rounded-xl text-xs font-semibold text-white">Guardar
-            Cambios</button>
+          <button type="button" onclick="closeModal('tx-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar movimiento</button>
         </div>
       </form>
     </div>
   </div>
 
-  <div id="modal-new-recurrent" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-6 space-y-4">
+  <!-- ====================================================================== -->
+  <!-- MODAL 2: CREAR / EDITAR PAGO RECURRENTE                                -->
+  <!-- ====================================================================== -->
+  <div id="rec-modal" class="fv-modal hidden">
+    <div class="fv-modal-box">
       <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-        <h3 class="text-sm font-bold text-white">Nuevo Pago Recurrente</h3><button
-          onclick="closeModal('modal-new-recurrent')" class="text-slate-400 hover:text-white text-lg">&times;</button>
+        <h3 id="rec-modal-title" class="text-base font-bold text-white">Nuevo Pago Recurrente</h3>
+        <button type="button" onclick="closeModal('rec-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
       </div>
-      <form id="form-new-recurrent" class="space-y-3">
-        <div><label class="fv-label">Concepto</label><input type="text" id="rec-nombre" required
-            placeholder="Ej. Luz (Enel), Agua (Sedapal)" class="no-emoji fv-input-sm" /></div>
-        <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Monto Estimado (S/)</label><input type="number" id="rec-monto" step="0.01"
-              min="0" required class="fv-input-sm" /></div>
-          <div><label class="fv-label">Responsable</label><select id="rec-responsable" class="fv-input-sm">
-              <option value="Compartido">Compartido</option>
-              <option value="Johnn">Johnn</option>
-              <option value="Yenifer">Yenifer</option>
-            </select></div>
+      <form id="rec-form" class="space-y-3 mt-3">
+        <input type="hidden" id="rec-edit-id" />
+        <div>
+          <label class="fv-label" for="rec-nombre">Descripción del servicio</label>
+          <input type="text" id="rec-nombre" required placeholder="Ej. Luz Pluz / Internet Win / Netflix"
+            class="fv-input" />
         </div>
-        <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-new-recurrent')"
-            class="bg-slate-800 px-4 py-2 rounded-xl text-xs">Cancelar</button><button type="submit"
-            class="bg-emerald-600 px-4 py-2 rounded-xl text-xs font-semibold text-white">Crear Concepto</button></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="rec-tipo">Tipo</label>
+            <select id="rec-tipo" class="fv-input">
+              <option value="Egreso">Egreso</option>
+              <option value="Ingreso">Ingreso</option>
+            </select>
+          </div>
+          <div>
+            <label class="fv-label" for="rec-clasificacion">Clasificación</label>
+            <select id="rec-clasificacion" class="fv-input">
+              <option value="Gasto Fijo">Gasto Fijo</option>
+              <option value="Gasto Fuerte">Gasto Fuerte</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="rec-categoria">Categoría</label>
+            <select id="rec-categoria" class="fv-input">
+              <option value="Servicios Básicos">Servicios Básicos</option>
+              <option value="Internet / Telefonía">Internet / Telefonía</option>
+              <option value="Mantenimiento / Vivienda">Mantenimiento / Vivienda</option>
+              <option value="Suscripciones / Streaming">Suscripciones / Streaming</option>
+            </select>
+          </div>
+          <div>
+            <label class="fv-label" for="rec-monto">Monto mensual (S/)</label>
+            <input type="number" step="0.01" min="0.01" id="rec-monto" required placeholder="0.00" class="fv-input" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label" for="rec-vencimiento">Fecha de vencimiento</label>
+          <input type="date" id="rec-vencimiento" required class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('rec-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar</button>
+        </div>
       </form>
     </div>
   </div>
 
-  <div id="modal-new-debt" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-6 space-y-4">
+  <!-- ====================================================================== -->
+  <!-- MODAL 3: CREAR / EDITAR DEUDA                                          -->
+  <!-- ====================================================================== -->
+  <div id="deuda-modal" class="fv-modal hidden">
+    <div class="fv-modal-box">
       <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-        <h3 class="text-sm font-bold text-white">Nueva Deuda o Meta en Cuotas</h3><button
-          onclick="closeModal('modal-new-debt')" class="text-slate-400 hover:text-white text-lg">&times;</button>
+        <h3 id="deuda-modal-title" class="text-base font-bold text-white">Registrar Deuda</h3>
+        <button type="button" onclick="closeModal('deuda-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
       </div>
-      <form id="form-new-debt" class="space-y-3">
-        <div><label class="fv-label">Descripción</label><input type="text" id="debt-nombre" required
-            placeholder="Ej. Cuota Familiar Depa" class="no-emoji fv-input-sm" /></div>
-        <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Monto Total (S/)</label><input type="number" id="debt-total" step="0.01" min="1"
-              required class="fv-input-sm" /></div>
-          <div><label class="fv-label">Ya Pagado (S/)</label><input type="number" id="debt-pagado" step="0.01" min="0"
-              value="0" required class="fv-input-sm" /></div>
+      <form id="deuda-form" class="space-y-3 mt-3">
+        <input type="hidden" id="deuda-edit-id" />
+        <div>
+          <label class="fv-label" for="deuda-nombre">Descripción de la deuda</label>
+          <input type="text" id="deuda-nombre" required placeholder="Ej. Deuda Scotiabank / Pago familiar"
+            class="fv-input" />
         </div>
-        <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-new-debt')"
-            class="bg-slate-800 px-4 py-2 rounded-xl text-xs">Cancelar</button><button type="submit"
-            class="bg-sky-600 px-4 py-2 rounded-xl text-xs font-semibold text-white">Guardar</button></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="deuda-categoria">Categoría</label>
+            <select id="deuda-categoria" class="fv-input">
+              <option value="Préstamo Bancario">Préstamo Bancario</option>
+              <option value="Préstamo Familiar / Directo">Préstamo Familiar / Directo</option>
+              <option value="Tarjeta de Crédito">Tarjeta de Crédito</option>
+              <option value="Crédito Hipotecario">Crédito Hipotecario</option>
+            </select>
+          </div>
+          <div>
+            <label class="fv-label" for="deuda-vencimiento">Próximo vencimiento</label>
+            <input type="date" id="deuda-vencimiento" required class="fv-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="deuda-total">Monto total (S/)</label>
+            <input type="number" step="0.01" min="0.01" id="deuda-total" required placeholder="0.00" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="deuda-pagado">Ya pagado (S/)</label>
+            <input type="number" step="0.01" min="0" id="deuda-pagado" value="0" class="fv-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="fv-label" for="deuda-cuotas-totales">Total cuotas</label>
+            <input type="number" min="1" id="deuda-cuotas-totales" value="12" oninput="calcCuotasPendientes()"
+              class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="deuda-cuotas-pagadas">Cuotas pagadas</label>
+            <input type="number" min="0" id="deuda-cuotas-pagadas" value="0" oninput="calcCuotasPendientes()"
+              class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="deuda-cuotas-pendientes">Pendientes</label>
+            <input type="number" id="deuda-cuotas-pendientes" value="12" readonly class="fv-input opacity-70" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label" for="deuda-mensual">Monto mensual fijo (S/)</label>
+          <input type="number" step="0.01" min="0.01" id="deuda-mensual" required placeholder="0.00" class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('deuda-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar Deuda</button>
+        </div>
       </form>
     </div>
   </div>
 
-  <div id="modal-warranty" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-    <div class="glass-card w-full max-w-md rounded-2xl p-6 space-y-4">
+  <!-- ====================================================================== -->
+  <!-- MODAL 4: PROCESAR PAGO (COMPARTIDO POR RECURRENTES Y DEUDAS)           -->
+  <!-- ====================================================================== -->
+  <div id="procesar-pago-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b border-slate-800 pb-3">
-        <h3 id="modal-warranty-title" class="text-sm font-bold text-white">Registrar Equipo y Garantía</h3><button
-          onclick="closeModal('modal-warranty')" class="text-slate-400 hover:text-white text-lg">&times;</button>
+        <h3 id="pp-modal-title" class="text-base font-bold text-white">Procesar Pago</h3>
+        <button type="button" onclick="closeModal('procesar-pago-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
       </div>
-      <form id="form-warranty" class="space-y-3">
-        <input type="hidden" id="w-id" />
-        <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Equipo / Modelo</label><input type="text" id="w-equipo" required
-              placeholder="Ej. Lavaseca Samsung Bespoke" class="no-emoji fv-input-sm" /></div>
-          <div><label class="fv-label">Tienda / Comercio</label><input type="text" id="w-tienda" required
-              placeholder="Ej. Falabella, Ripley" class="no-emoji fv-input-sm" /></div>
+      <form id="procesar-pago-form" class="space-y-3 mt-3">
+        <input type="hidden" id="pp-origen" />
+        <input type="hidden" id="pp-ref-id" />
+        <input type="hidden" id="pp-concepto" />
+
+        <!-- Campos Precargados (Bloqueados) -->
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="fv-label">Tipo</label>
+            <input type="text" id="pp-tipo" readonly class="fv-input opacity-70 cursor-not-allowed" />
+          </div>
+          <div>
+            <label class="fv-label">Clasificación</label>
+            <input type="text" id="pp-clasificacion" readonly class="fv-input opacity-70 cursor-not-allowed" />
+          </div>
+          <div>
+            <label class="fv-label">Categoría</label>
+            <input type="text" id="pp-categoria" readonly class="fv-input opacity-70 cursor-not-allowed" />
+          </div>
         </div>
+
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="fv-label">Fecha Compra (Inicio)</label><input type="date" id="w-inicio" required
-              class="fv-input-sm" /></div>
-          <div><label class="fv-label">Fin de Garantía</label><input type="date" id="w-fin" required
-              class="fv-input-sm" /></div>
+          <div>
+            <label class="fv-label">Fecha de vencimiento</label>
+            <input type="date" id="pp-vencimiento" readonly class="fv-input opacity-70 cursor-not-allowed" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="fv-label mb-0" for="pp-monto">Monto (S/)</label>
+              <label class="flex items-center gap-1 text-[11px] text-amber-400 cursor-pointer">
+                <input type="checkbox" id="pp-enable-monto" onchange="toggleMontoEdit(this)"
+                  class="rounded border-slate-600 bg-slate-800" />
+                <span>Editar monto</span>
+              </label>
+            </div>
+            <input type="number" step="0.01" min="0.01" id="pp-monto" readonly required
+              class="fv-input opacity-70 cursor-not-allowed" />
+          </div>
         </div>
-        <div><label class="fv-label">Boleta / Factura</label><input type="file" id="w-boleta" accept="image/*,.pdf"
-            class="fv-input-sm" /></div>
-        <div><label class="fv-label">Voucher de Pago (Opcional)</label><input type="file" id="w-voucher"
-            accept="image/*,.pdf" class="fv-input-sm" /></div>
-        <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-warranty')"
-            class="bg-slate-800 px-4 py-2 rounded-xl text-xs">Cancelar</button><button type="submit"
-            id="btn-save-warranty" class="bg-emerald-600 px-4 py-2 rounded-xl text-xs font-semibold text-white">Guardar
-            Garantía</button></div>
+
+        <hr class="border-slate-800" />
+
+        <!-- Campos Editables de Ejecución del Pago -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="pp-fecha-pago">Fecha real de pago</label>
+            <input type="date" id="pp-fecha-pago" required class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="pp-medio-pago">Cuenta / tarjeta</label>
+            <select id="pp-medio-pago" class="fv-input cuenta-select"></select>
+          </div>
+        </div>
+
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="pp-num-operacion">N° operación</label>
+            <input type="text" id="pp-num-operacion" pattern="[A-Za-z0-9\-]*" placeholder="Ej. OP8821B"
+              class="fv-input uppercase" />
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+              <input type="checkbox" id="pp-aplicar-presupuesto" checked
+                class="rounded border-slate-600 bg-slate-800 text-emerald-500" />
+              <span>Aplicar a presupuesto</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="fv-label" for="pp-voucher-file">Adjuntar Voucher (Foto o PDF)</label>
+          <label for="pp-voucher-file"
+            class="cursor-pointer flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/90 border border-dashed border-slate-600 hover:border-emerald-400 text-xs text-slate-300 transition">
+            <span id="pp-voucher-label" class="truncate">Adjuntar comprobante...</span>
+            <span class="text-emerald-400 font-semibold shrink-0 ml-2">📎 Subir</span>
+          </label>
+          <input type="file" id="pp-voucher-file" accept="image/*,.pdf" class="hidden"
+            onchange="updateFileLabel(this, 'pp-voucher-label')" />
+        </div>
+
+        <div>
+          <label class="fv-label" for="pp-nota">Nota (sin emojis)</label>
+          <input type="text" id="pp-nota" oninput="stripEmojis(this)" placeholder="Detalle del pago..."
+            class="fv-input" />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('procesar-pago-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Procesar pago</button>
+        </div>
       </form>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <!-- ====================================================================== -->
+  <!-- MODAL 5: BÓVEDA DE GARANTÍAS & EQUIPAMIENTO                            -->
+  <!-- ====================================================================== -->
+  <div id="warranty-modal" class="fv-modal hidden">
+    <div class="fv-modal-box">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">Registrar Equipo y Garantía</h3>
+        <button type="button" onclick="closeModal('warranty-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="warranty-form" class="space-y-3 mt-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="war-equipo">Equipo</label>
+            <input type="text" id="war-equipo" required placeholder="Ej. Lavaseca Samsung" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="war-modelo">Modelo</label>
+            <input type="text" id="war-modelo" placeholder="Ej. Bespoke 12/8kg" class="fv-input" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label" for="war-tienda">Tienda</label>
+          <input type="text" id="war-tienda" placeholder="Ej. Saga Falabella / Hiraoka" class="fv-input" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="war-compra">Fecha de compra</label>
+            <input type="date" id="war-compra" required class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="war-fin">Fin de garantía</label>
+            <input type="date" id="war-fin" required class="fv-input" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label">Adjuntar Boleta (Foto o PDF)</label>
+          <label for="war-boleta-file"
+            class="cursor-pointer flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/90 border border-dashed border-slate-600 hover:border-emerald-400 text-xs text-slate-300 transition">
+            <span id="war-boleta-label" class="truncate">Seleccionar boleta...</span>
+            <span class="text-emerald-400 font-semibold shrink-0 ml-2">📎 Subir</span>
+          </label>
+          <input type="file" id="war-boleta-file" accept="image/*,.pdf" class="hidden"
+            onchange="updateFileLabel(this, 'war-boleta-label')" />
+        </div>
+        <div>
+          <label class="fv-label">Adjuntar Certificado de Garantía (Foto o PDF)</label>
+          <label for="war-garantia-file"
+            class="cursor-pointer flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/90 border border-dashed border-slate-600 hover:border-emerald-400 text-xs text-slate-300 transition">
+            <span id="war-garantia-label" class="truncate">Seleccionar garantía...</span>
+            <span class="text-emerald-400 font-semibold shrink-0 ml-2">📎 Subir</span>
+          </label>
+          <input type="file" id="war-garantia-file" accept="image/*,.pdf" class="hidden"
+            onchange="updateFileLabel(this, 'war-garantia-label')" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('warranty-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar Equipo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL 6: EDITAR USUARIO (SUPERADMIN) Y CAMBIAR MI CONTRASEÑA           -->
+  <!-- ====================================================================== -->
+  <div id="edit-user-modal" class="fv-modal hidden">
+    <div class="fv-modal-box">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">Editar Usuario</h3>
+        <button type="button" onclick="closeModal('edit-user-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="edit-user-form" class="space-y-3 mt-3">
+        <input type="hidden" id="edit-user-profile-id" />
+        <input type="hidden" id="edit-user-auth-id" />
+        <div>
+          <label class="fv-label">Correo</label>
+          <input type="text" id="edit-user-email" disabled class="fv-input opacity-60 cursor-not-allowed" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="fv-label">Primer Nombre</label>
+            <input type="text" id="edit-user-nombre" required class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label">Apellido</label>
+            <input type="text" id="edit-user-apellido" required class="fv-input" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label">Rol</label>
+          <select id="edit-user-rol" class="fv-input">
+            <option value="Usuario">Usuario</option>
+            <option value="Superadmin">Superadmin</option>
+          </select>
+        </div>
+        <div>
+          <label class="fv-label">Restablecer Contraseña (opcional)</label>
+          <input type="password" id="edit-user-newpass" minlength="6" placeholder="Mínimo 6 caracteres..."
+            class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('edit-user-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar Cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="change-pass-modal" class="fv-modal hidden">
+    <div class="fv-modal-box">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">Cambiar Mi Contraseña</h3>
+        <button type="button" onclick="closeModal('change-pass-modal')"
+          class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="change-pass-form" class="space-y-3 mt-3">
+        <div>
+          <label class="fv-label">Nueva Contraseña (mín. 6)</label>
+          <input type="password" id="my-new-pass" minlength="6" required class="fv-input" />
+        </div>
+        <div>
+          <label class="fv-label">Confirmar Nueva Contraseña</label>
+          <input type="password" id="my-confirm-pass" minlength="6" required class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('change-pass-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Actualizar Contraseña</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: CREAR / EDITAR CUENTA O TARJETA                                 -->
+  <!-- ====================================================================== -->
+  <div id="cuenta-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="cuenta-modal-title" class="text-base font-bold text-white">Nueva cuenta</h3>
+        <button type="button" onclick="closeModal('cuenta-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="cuenta-form" class="space-y-3 mt-3">
+        <input type="hidden" id="cuenta-edit-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="cuenta-tipo">Tipo</label>
+            <select id="cuenta-tipo" onchange="onCuentaTipoChange()" class="fv-input">
+              <option value="Crédito">Tarjeta de crédito</option>
+              <option value="Débito">Débito / cuenta bancaria</option>
+              <option value="Billetera">Billetera (Yape, Plin...)</option>
+              <option value="Efectivo">Efectivo</option>
+            </select>
+          </div>
+          <div>
+            <label class="fv-label" for="cuenta-color">Color</label>
+            <input type="color" id="cuenta-color" value="#10B981" class="fv-input h-[38px] p-1" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="cuenta-nombre">Nombre</label>
+            <input type="text" id="cuenta-nombre" required maxlength="40" oninput="stripEmojis(this)" placeholder="Ej. Visa BCP" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="cuenta-banco">Banco / entidad</label>
+            <input type="text" id="cuenta-banco" maxlength="40" oninput="stripEmojis(this)" placeholder="Ej. BCP" class="fv-input" />
+          </div>
+        </div>
+        <div id="cuenta-vinculo-wrap" class="hidden">
+          <label class="fv-label" for="cuenta-vinculada">Usa el saldo de</label>
+          <select id="cuenta-vinculada" onchange="onCuentaVinculoChange()" class="fv-input"></select>
+          <p class="text-[11px] text-slate-500 mt-1">Ej. Yape descuenta de tu cuenta BCP: ambas muestran el mismo saldo y cada gasto con Yape baja el saldo de BCP.</p>
+        </div>
+        <div id="cuenta-saldo-wrap">
+          <label class="fv-label" for="cuenta-saldo-inicial" id="cuenta-saldo-label">Saldo actual (S/)</label>
+          <input type="number" step="0.01" id="cuenta-saldo-inicial" value="0" class="fv-input" />
+          <p id="cuenta-saldo-help" class="text-[11px] text-slate-500 mt-1">Lo que tienes hoy en esta cuenta. Desde aquí FinVault suma y resta tus movimientos.</p>
+        </div>
+        <div id="cuenta-credito-fields" class="space-y-3">
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="fv-label" for="cuenta-limite">Límite (S/)</label>
+              <input type="number" step="0.01" min="0" id="cuenta-limite" class="fv-input" />
+            </div>
+            <div>
+              <label class="fv-label" for="cuenta-dia-corte">Día de corte</label>
+              <input type="number" min="1" max="31" id="cuenta-dia-corte" class="fv-input" />
+            </div>
+            <div>
+              <label class="fv-label" for="cuenta-dia-pago">Día de pago</label>
+              <input type="number" min="1" max="31" id="cuenta-dia-pago" class="fv-input" />
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-between gap-2 pt-2">
+          <button type="button" id="cuenta-archivar-btn" onclick="archivarCuenta()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs border border-rose-500/30">Archivar</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal('cuenta-modal')" class="fv-btn-secondary">Cancelar</button>
+            <button type="submit" class="fv-btn-primary">Guardar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: PAGAR TARJETA / TRANSFERIR ENTRE CUENTAS                        -->
+  <!-- ====================================================================== -->
+  <div id="transfer-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">Pagar tarjeta / Transferir</h3>
+        <button type="button" onclick="closeModal('transfer-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="transfer-form" class="space-y-3 mt-3">
+        <p class="text-[11px] text-slate-400">Mueve dinero entre tus cuentas. No cuenta como ingreso ni como egreso del mes, porque el gasto ya se registró al comprar.</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="tr-origen">Desde</label>
+            <select id="tr-origen" required class="fv-input cuenta-select"></select>
+          </div>
+          <div>
+            <label class="fv-label" for="tr-destino">Hacia</label>
+            <select id="tr-destino" required class="fv-input cuenta-select"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="tr-monto">Monto (S/)</label>
+            <input type="number" step="0.01" min="0.01" id="tr-monto" required class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="tr-fecha">Fecha</label>
+            <input type="date" id="tr-fecha" required class="fv-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="tr-num-operacion">N° operación</label>
+            <input type="text" id="tr-num-operacion" pattern="[A-Za-z0-9\-]*" class="fv-input uppercase" />
+          </div>
+          <div>
+            <label class="fv-label" for="tr-nota">Nota</label>
+            <input type="text" id="tr-nota" oninput="stripEmojis(this)" class="fv-input" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('transfer-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Registrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: CREAR / EDITAR META DE AHORRO                                   -->
+  <!-- ====================================================================== -->
+  <div id="meta-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-md">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="meta-modal-title" class="text-base font-bold text-white">Nueva meta de ahorro</h3>
+        <button type="button" onclick="closeModal('meta-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="meta-form" class="space-y-3 mt-3">
+        <input type="hidden" id="meta-edit-id" />
+        <div>
+          <label class="fv-label" for="meta-nombre">Nombre</label>
+          <input type="text" id="meta-nombre" required maxlength="40" oninput="stripEmojis(this)" placeholder="Ej. Viaje a Cusco" class="fv-input" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="meta-monto">Meta (S/)</label>
+            <input type="number" id="meta-monto" required min="1" step="0.01" class="fv-input" />
+          </div>
+          <div id="meta-inicial-wrap">
+            <label class="fv-label" for="meta-inicial">Ya tengo ahorrado (S/)</label>
+            <input type="number" id="meta-inicial" min="0" step="0.01" placeholder="0.00" class="fv-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="meta-inicio">Desde</label>
+            <input type="date" id="meta-inicio" required class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="meta-fin">Hasta</label>
+            <input type="date" id="meta-fin" required class="fv-input" />
+          </div>
+        </div>
+        <div class="flex justify-between gap-2 pt-2">
+          <button type="button" id="meta-cancelar-btn" onclick="cancelarMeta()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs border border-rose-500/30">Eliminar meta</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal('meta-modal')" class="fv-btn-secondary">Cancelar</button>
+            <button type="submit" class="fv-btn-primary">Guardar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: NUEVO / EDITAR PRÉSTAMO (LO QUE ME DEBEN)                       -->
+  <!-- ====================================================================== -->
+  <div id="prestamo-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-md">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="prestamo-modal-title" class="text-base font-bold text-white">Nuevo préstamo</h3>
+        <button type="button" onclick="closeModal('prestamo-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="prestamo-form" class="space-y-3 mt-3">
+        <input type="hidden" id="prestamo-edit-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="prestamo-persona">¿A quién?</label>
+            <input type="text" id="prestamo-persona" required maxlength="40" oninput="stripEmojis(this)" placeholder="Ej. Carlos" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="prestamo-monto">Monto (S/)</label>
+            <input type="number" id="prestamo-monto" required min="0.01" step="0.01" class="fv-input" />
+          </div>
+        </div>
+        <div id="prestamo-origen-wrap" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="prestamo-cuenta">Sale de</label>
+            <select id="prestamo-cuenta" class="fv-input"></select>
+          </div>
+          <div>
+            <label class="fv-label" for="prestamo-fecha">Fecha</label>
+            <input type="date" id="prestamo-fecha" required class="fv-input" />
+          </div>
+          <p class="col-span-2 text-[11px] text-slate-500">Si el préstamo es antiguo y ese dinero ya no está en tus cuentas, elige "Sin cuenta".</p>
+        </div>
+        <div>
+          <label class="fv-label" for="prestamo-limite">Me paga hasta (opcional)</label>
+          <input type="date" id="prestamo-limite" class="fv-input" />
+        </div>
+        <div>
+          <label class="fv-label" for="prestamo-nota">Nota (opcional)</label>
+          <input type="text" id="prestamo-nota" maxlength="80" oninput="stripEmojis(this)" placeholder="Ej. Para su pasaje" class="fv-input" />
+        </div>
+        <div class="flex justify-between gap-2 pt-2">
+          <button type="button" id="prestamo-eliminar-btn" onclick="eliminarPrestamo()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs border border-rose-500/30">Eliminar</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal('prestamo-modal')" class="fv-btn-secondary">Cancelar</button>
+            <button type="submit" class="fv-btn-primary">Guardar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: REGISTRAR ABONO DE UN PRÉSTAMO                                  -->
+  <!-- ====================================================================== -->
+  <div id="abono-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-md">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Registrar abono</h3>
+          <p id="abono-titulo" class="text-[11px] text-slate-400"></p>
+        </div>
+        <button type="button" onclick="closeModal('abono-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="abono-form" class="space-y-3 mt-3">
+        <input type="hidden" id="abono-prestamo-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="fv-label" for="abono-monto">Monto (S/)</label>
+            <input type="number" id="abono-monto" required min="0.01" step="0.01" class="fv-input" />
+          </div>
+          <div>
+            <label class="fv-label" for="abono-fecha">Fecha</label>
+            <input type="date" id="abono-fecha" required class="fv-input" />
+          </div>
+        </div>
+        <div>
+          <label class="fv-label" for="abono-cuenta">Entra a</label>
+          <select id="abono-cuenta" class="fv-input"></select>
+        </div>
+        <div>
+          <label class="fv-label" for="abono-nota">Nota (opcional)</label>
+          <input type="text" id="abono-nota" maxlength="80" oninput="stripEmojis(this)" class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('abono-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Guardar abono</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: CREAR / EDITAR PRESUPUESTO                                      -->
+  <!-- ====================================================================== -->
+  <div id="presupuesto-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-md">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="pres-modal-title" class="text-base font-bold text-white">Nuevo presupuesto</h3>
+        <button type="button" onclick="closeModal('presupuesto-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="presupuesto-form" class="space-y-3 mt-3">
+        <input type="hidden" id="pres-edit-id" />
+        <div>
+          <label class="fv-label" for="pres-nivel">Aplica a</label>
+          <select id="pres-nivel" onchange="onPresNivelChange()" class="fv-input">
+            <option value="Total">Todo el mes (todos los egresos)</option>
+            <option value="Clasificación">Una clasificación (p. ej. Gasto Hormiga)</option>
+            <option value="Categoría">Una categoría (p. ej. Supermercado)</option>
+          </select>
+        </div>
+        <div id="pres-clave-wrapper" class="hidden">
+          <label class="fv-label" for="pres-clave">Cuál</label>
+          <select id="pres-clave" class="fv-input"></select>
+        </div>
+        <div>
+          <label class="fv-label" for="pres-monto">Límite mensual (S/)</label>
+          <input type="number" step="0.01" min="0.01" id="pres-monto" required class="fv-input" />
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+          <input type="checkbox" id="pres-activo" checked class="rounded border-slate-600 bg-slate-800 text-emerald-500" />
+          <span>Activo (se aplica todos los meses)</span>
+        </label>
+        <div class="flex justify-between gap-2 pt-2">
+          <button type="button" id="pres-eliminar-btn" onclick="eliminarPresupuesto()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs border border-rose-500/30">Eliminar</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal('presupuesto-modal')" class="fv-btn-secondary">Cancelar</button>
+            <button type="submit" class="fv-btn-primary">Guardar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL: AJUSTAR SALDO DE UNA CUENTA                                     -->
+  <!-- ====================================================================== -->
+  <div id="ajuste-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-sm">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="ajuste-modal-title" class="text-base font-bold text-white">Ajustar saldo</h3>
+        <button type="button" onclick="closeModal('ajuste-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <form id="ajuste-form" class="space-y-3 mt-3">
+        <input type="hidden" id="ajuste-cuenta-id" />
+        <p id="ajuste-help" class="text-[11px] text-slate-400"></p>
+        <div>
+          <label class="fv-label" for="ajuste-valor" id="ajuste-label">Saldo real hoy (S/)</label>
+          <input type="number" step="0.01" id="ajuste-valor" required class="fv-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('ajuste-modal')" class="fv-btn-secondary">Cancelar</button>
+          <button type="submit" class="fv-btn-primary">Ajustar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL DE NOTIFICACIÓN CENTRADO (REEMPLAZA ALERT NATIVO)                -->
+  <!-- ====================================================================== -->
+  <div id="notify-modal" class="fv-modal hidden" style="z-index: 70;">
+    <div class="fv-modal-box max-w-sm text-center space-y-4 border border-emerald-500/30 shadow-2xl">
+      <div id="notify-icon-box"
+        class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto text-xl font-bold">
+        ✓
+      </div>
+      <div class="space-y-1">
+        <h3 id="notify-title" class="text-base font-bold text-white">Operación Exitosa</h3>
+        <p id="notify-message" class="text-xs text-slate-300 leading-relaxed"></p>
+      </div>
+      <div class="pt-1">
+        <button type="button" id="notify-accept-btn" onclick="closeModal('notify-modal')"
+          class="w-full fv-btn-primary py-2.5">
+          Aceptar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MODAL DE CONFIRMACIÓN ESTILIZADO (REEMPLAZA CONFIRM NATIVO)            -->
+  <!-- ====================================================================== -->
+  <div id="confirm-modal" class="fv-modal hidden" style="z-index: 75;">
+    <div class="fv-modal-box max-w-sm text-center space-y-4 border border-amber-500/30 shadow-2xl">
+      <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto text-xl font-bold">
+        ?
+      </div>
+      <div class="space-y-1">
+        <h3 id="confirm-title" class="text-base font-bold text-white">Confirmar acción</h3>
+        <p id="confirm-message" class="text-xs text-slate-300 leading-relaxed"></p>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="closeModal('confirm-modal')" class="fv-btn-secondary py-2">Cancelar</button>
+        <button type="button" id="confirm-ok-btn" class="py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition">
+          Sí, eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/i18n.js"></script>
+  <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/app.js"></script>
 </body>
 
 </html>

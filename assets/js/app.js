@@ -1,0 +1,3497 @@
+// ============================================================================
+// CONFIGURACIÓN SUPABASE
+// ============================================================================
+// SUPABASE_URL y SUPABASE_ANON_KEY vienen de assets/js/config.js
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ============================================================================
+// ESTADO GLOBAL Y CATÁLOGOS
+// ============================================================================
+let currentUserProfile = null;
+let monthTransactions = [];
+let recurrentesCache = [];
+let deudasCache = [];
+let garantiasCache = [];
+let usersCache = [];
+let chartCatInstance = null;
+let chartClasifInstance = null;
+let chartIngresosTipoInstance = null;
+let previousMonthsCarryover = 0;
+let historialCurrentPage = 1;
+let movCurrentPage = 1;
+let recCurrentPage = 1;
+let deudaCurrentPage = 1;
+let cuentasCache = [];        // cuentas/tarjetas activas y archivadas
+let cuentasEstado = {};       // id -> { saldo, usado, porPagar, ciclo, ... }
+
+const CATALOGO_MOVIMIENTOS = {
+  Egreso: {
+    'Abastecimiento / Compras': ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'],
+    'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Educación'],
+    'Gasto Fuerte': ['Equipamiento / Hogar', 'Salud / Emergencias', 'Viajes / Eventos', 'Ropa / Calzado'],
+    'Gasto Hormiga': ['Snacks / Café', 'Pasajes / Taxi corto', 'Antojos / Delivery menor'],
+    'Cuota Deuda': ['Préstamo Bancario', 'Préstamo Familiar / Directo', 'Tarjeta de Crédito', 'Crédito Hipotecario']
+  },
+  Ingreso: {
+    'Ingreso Fijo': ['Sueldo / Planilla', 'Honorarios / Recibo'],
+    'Ingreso Variable': ['Bono / Gratificación', 'Freelance / Extra', 'Reembolso / Otros']
+  }
+};
+
+const CATEGORIAS_CON_ITEMS = ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'];
+
+// ============================================================================
+// UTILIDADES DE FECHA LOCAL (PERÚ) Y MODALES DE NOTIFICACIÓN / CONFIRMACIÓN
+// ============================================================================
+function getLocalTodayISO() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getLocalCurrentYM() {
+  return getLocalTodayISO().slice(0, 7);
+}
+
+function initDefaultDates() {
+  const todayLocal = getLocalTodayISO();
+  ['tx-fecha', 'pp-fecha-pago', 'war-compra', 'rec-vencimiento', 'deuda-vencimiento'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = todayLocal;
+  });
+}
+
+function showNotifyModal(message, title = 'Listo', type = 'success') {
+  const iconBox = document.getElementById('notify-icon-box');
+  const titleEl = document.getElementById('notify-title');
+  const msgEl = document.getElementById('notify-message');
+
+  if (!iconBox || !titleEl || !msgEl) {
+    alert(message);
+    return;
+  }
+
+  titleEl.textContent = title;
+  msgEl.textContent = message;
+
+  if (type === 'error') {
+    iconBox.className = 'w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 mx-auto text-xl font-bold';
+    iconBox.textContent = '!';
+  } else {
+    iconBox.className = 'w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto text-xl font-bold';
+    iconBox.textContent = '✓';
+  }
+
+  openModal('notify-modal');
+  setTimeout(() => document.getElementById('notify-accept-btn')?.focus(), 50);
+}
+
+function showConfirmModal(message, onConfirmCallback, title = 'Confirmar eliminación') {
+  const modal = document.getElementById('confirm-modal');
+  if (!modal) {
+    if (confirm(message)) onConfirmCallback();
+    return;
+  }
+
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-message').textContent = message;
+  const okBtn = document.getElementById('confirm-ok-btn');
+
+  const newBtn = okBtn.cloneNode(true);
+  okBtn.parentNode.replaceChild(newBtn, okBtn);
+
+  newBtn.addEventListener('click', async () => {
+    closeModal('confirm-modal');
+    await onConfirmCallback();
+  });
+
+  openModal('confirm-modal');
+}
+
+// ============================================================================
+// INICIALIZACIÓN Y SESIÓN
+// ============================================================================
+document.addEventListener('DOMContentLoaded', () => {
+  const monthInput = document.getElementById('month-selector');
+  if (monthInput) {
+    monthInput.value = getLocalCurrentYM();
+    monthInput.addEventListener('change', () => {
+      historialCurrentPage = 1;
+      movCurrentPage = 1;
+      recCurrentPage = 1;
+      deudaCurrentPage = 1;
+      loadMonthTransactions();
+      renderRecurrentesBandeja();
+      renderDeudasBandeja();
+    });
+  }
+
+  initDefaultDates();
+  checkSession();
+});
+
+function togglePasswordVisibility() {
+  const input = document.getElementById('login-password');
+  const btn = document.getElementById('toggle-password-btn');
+  const showIcon = document.getElementById('eye-icon-show');
+  const hideIcon = document.getElementById('eye-icon-hide');
+
+  const isPass = input.type === 'password';
+  input.type = isPass ? 'text' : 'password';
+  showIcon.classList.toggle('hidden', isPass);
+  hideIcon.classList.toggle('hidden', !isPass);
+  btn.setAttribute('aria-pressed', String(isPass));
+  input.focus();
+}
+
+document.getElementById('login-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) {
+    errEl.textContent = 'Correo o contraseña incorrectos.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  await checkSession();
+});
+
+async function logout() {
+  stopSessionTracking();
+  await sb.auth.signOut();
+  currentUserProfile = null;
+  await checkSession();
+}
+
+async function checkSession() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('app-screen').classList.remove('hidden');
+
+    await loadUserProfile(session);
+    const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
+
+    document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
+    document.getElementById('month-selector')?.classList.toggle('hidden', isSuperadmin);
+
+    ['mod-resumen', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
+      document.querySelector(`[data-module="${mod}"]`)?.classList.toggle('hidden', isSuperadmin);
+    });
+
+    if (isSuperadmin) {
+      switchModule('mod-usuarios');
+      await Promise.all([loadUsersList(), loadAuditMetrics()]);
+    } else {
+      switchModule('mod-resumen');
+      onTxTipoChange();
+      startSessionTracking(); // el registro de la sesión no bloquea la carga
+      // Primero lo que necesita el resumen (presupuestos y préstamos), en paralelo; luego el resto, también en paralelo.
+      await Promise.all([loadPresupuestos(), loadPrestamos()]);
+      loadMetas();
+      await Promise.all([loadMonthTransactions(), loadRecurrentes(), loadDeudas(), loadGarantias()]);
+      renderProximosPagos();
+    }
+  } else {
+    stopSessionTracking();
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById('app-screen').classList.add('hidden');
+  }
+}
+
+async function loadUserProfile(session) {
+  const { data } = await sb.from('perfiles').select('*').eq('user_id', session.user.id).maybeSingle();
+  currentUserProfile = data || {
+    user_id: session.user.id,
+    email: session.user.email,
+    primer_nombre: session.user.email.split('@')[0],
+    apellido: '',
+    rol: 'Usuario'
+  };
+
+  const fullName = getActiveUserName();
+  document.getElementById('header-user-name').textContent = fullName;
+  document.getElementById('mobile-user-name').textContent = fullName;
+}
+
+function getActiveUserName() {
+  if (!currentUserProfile) return 'Usuario';
+  return `${currentUserProfile.primer_nombre} ${currentUserProfile.apellido}`.trim();
+}
+
+// ============================================================================
+// NAVEGACIÓN SIDEBAR COLAPSABLE Y MODALES
+// ============================================================================
+function toggleSidebar(forceState) {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const isMobile = window.innerWidth < 768;
+
+  if (isMobile) {
+    const isClosed = sidebar.classList.contains('-translate-x-full');
+    const shouldOpen = typeof forceState === 'boolean' ? forceState : isClosed;
+    sidebar.classList.toggle('-translate-x-full', !shouldOpen);
+    backdrop.classList.toggle('hidden', !shouldOpen);
+  } else {
+    sidebar.classList.toggle('md:hidden');
+  }
+}
+
+function switchModule(moduleId) {
+  document.querySelectorAll('.module-view').forEach(sec => sec.classList.add('hidden'));
+  document.getElementById(moduleId)?.classList.remove('hidden');
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.module === moduleId);
+  });
+
+  if (window.innerWidth < 768) {
+    toggleSidebar(false);
+  }
+}
+
+// Menú del usuario (nombre en la cabecera): Cambiar clave y Cerrar sesión
+function toggleUserMenu(e) {
+  e?.stopPropagation();
+  document.getElementById('user-menu')?.classList.toggle('hidden');
+}
+
+function closeUserMenu() {
+  document.getElementById('user-menu')?.classList.add('hidden');
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#user-menu') && !e.target.closest('#user-menu-btn')) closeUserMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeUserMenu(); });
+
+function openModal(id) {
+  document.getElementById(id)?.classList.remove('hidden');
+}
+
+function closeModal(id) {
+  document.getElementById(id)?.classList.add('hidden');
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function stripEmojis(input) {
+  input.value = input.value.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '');
+}
+
+function updateFileLabel(input, labelId) {
+  const label = document.getElementById(labelId);
+  if (label && input.files && input.files[0]) {
+    label.textContent = input.files[0].name;
+  }
+}
+
+async function uploadFileToStorage(fileInputId, folder) {
+  const input = document.getElementById(fileInputId);
+  if (!input || !input.files || !input.files[0]) return '';
+
+  const file = input.files[0];
+  const ext = file.name.split('.').pop();
+  const filePath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+  const { error } = await sb.storage.from('comprobantes').upload(filePath, file);
+  if (error) {
+    console.error('Error subiendo archivo:', error.message);
+    return '';
+  }
+
+  const { data } = sb.storage.from('comprobantes').getPublicUrl(filePath);
+  return data?.publicUrl || '';
+}
+
+// ============================================================================
+// MÓDULO 1 Y 2: TRANSACCIONES, RESUMEN, REPORTES Y PAGINACIÓN
+// ============================================================================
+function onTxTipoChange() {
+  const tipo = document.getElementById('tx-tipo').value;
+  const clasifSelect = document.getElementById('tx-clasificacion');
+  const clasificaciones = Object.keys(CATALOGO_MOVIMIENTOS[tipo] || {});
+  clasifSelect.innerHTML = clasificaciones.map(c => `<option value="${c}">${c}</option>`).join('');
+  onTxClasificacionChange();
+}
+
+function onTxClasificacionChange() {
+  const tipo = document.getElementById('tx-tipo').value;
+  const clasif = document.getElementById('tx-clasificacion').value;
+  const catSelect = document.getElementById('tx-categoria');
+  const categorias = (CATALOGO_MOVIMIENTOS[tipo] && CATALOGO_MOVIMIENTOS[tipo][clasif]) || ['General'];
+  catSelect.innerHTML = categorias.map(c => `<option value="${c}">${c}</option>`).join('');
+  onTxCategoriaChange();
+}
+
+function onTxCategoriaChange() {
+  const cat = document.getElementById('tx-categoria').value;
+  const showItems = CATEGORIAS_CON_ITEMS.includes(cat);
+  document.getElementById('tx-items-wrapper')?.classList.toggle('hidden', !showItems);
+}
+
+function openNewMovementModal() {
+  document.getElementById('tx-form').reset();
+  document.getElementById('tx-edit-id').value = '';
+  document.getElementById('tx-voucher-existing').value = '';
+  document.getElementById('tx-voucher-label').textContent = 'Seleccionar o cambiar archivo...';
+  document.getElementById('tx-modal-title').textContent = 'Registrar Ingreso o Egreso';
+  initDefaultDates();
+  onTxTipoChange();
+  fillCuentaSelect('tx-medio-pago', { allowNone: true });
+  document.getElementById('tx-cuotas').value = 1;
+  onTxCuentaChange();
+  openModal('tx-modal');
+}
+
+function openEditMovementModal(txId) {
+  const tx = monthTransactions.find(t => t.id === txId);
+  if (!tx) return;
+
+  document.getElementById('tx-edit-id').value = tx.id;
+  document.getElementById('tx-modal-title').textContent = 'Editar Movimiento';
+  document.getElementById('tx-tipo').value = tx.tipo;
+  onTxTipoChange();
+  document.getElementById('tx-clasificacion').value = tx.clasificacion;
+  onTxClasificacionChange();
+  document.getElementById('tx-categoria').value = tx.categoria;
+  onTxCategoriaChange();
+
+  document.getElementById('tx-fecha').value = tx.fecha;
+  document.getElementById('tx-detalle-items').value = tx.detalle_items || '';
+  document.getElementById('tx-monto').value = tx.monto;
+  fillCuentaSelect('tx-medio-pago', { allowNone: true, includeId: tx.cuenta_id });
+  document.getElementById('tx-medio-pago').value = tx.cuenta_id || '';
+  document.getElementById('tx-cuotas').value = tx.cuotas || 1;
+  document.getElementById('tx-cuota-monto').value = tx.cuota_monto ?? '';
+  onTxCuentaChange();
+  document.getElementById('tx-num-operacion').value = tx.num_operacion || '';
+  document.getElementById('tx-aplicar-presupuesto').checked = tx.aplicar_presupuesto;
+  document.getElementById('tx-nota').value = tx.nota || '';
+  document.getElementById('tx-voucher-existing').value = tx.voucher_url || '';
+  document.getElementById('tx-voucher-label').textContent = tx.voucher_url ? 'Voucher adjunto (clic para cambiar)' : 'Seleccionar o cambiar archivo...';
+
+  openModal('tx-modal');
+}
+
+document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('tx-edit-id').value;
+  const tipo = document.getElementById('tx-tipo').value;
+  const fecha = document.getElementById('tx-fecha').value;
+  const clasificacion = document.getElementById('tx-clasificacion').value;
+  const categoria = document.getElementById('tx-categoria').value;
+  const detalle_items = CATEGORIAS_CON_ITEMS.includes(categoria)
+    ? document.getElementById('tx-detalle-items').value.trim()
+    : '';
+  const monto = parseFloat(document.getElementById('tx-monto').value);
+  const cuenta_id = document.getElementById('tx-medio-pago').value || null;
+  const medio_pago = getCuentaNombre(cuenta_id);
+  const cuentaSel = cuentasCache.find(c => c.id === cuenta_id);
+  const usaCuotas = tipo === 'Egreso' && cuentaSel?.tipo === 'Crédito';
+  const cuotas = usaCuotas ? Math.max(1, parseInt(document.getElementById('tx-cuotas').value, 10) || 1) : 1;
+  const cuotaMontoVal = parseFloat(document.getElementById('tx-cuota-monto').value);
+  const cuota_monto = cuotas > 1 && cuotaMontoVal > 0 ? cuotaMontoVal : null;
+  if (cuota_monto && cuota_monto * cuotas < monto - 0.005) {
+    showNotifyModal(`La cuota del banco (${money(cuota_monto)}) × ${cuotas} cuotas da ${money(cuota_monto * cuotas)}, menos que el precio de ${money(monto)}. Revisa la cuota: debe ser lo que pagas cada mes.`, 'Revisa la cuota', 'error');
+    return;
+  }
+  if (tipo === 'Egreso') {
+    const errSaldo = validarSaldo(cuenta_id, totalCompraCredito({ monto, cuotas, cuota_monto }), editId);
+    if (errSaldo) {
+      showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
+      return;
+    }
+  }
+  const presAntes = snapshotPresupuestos();
+  const num_operacion = document.getElementById('tx-num-operacion').value.trim().toUpperCase();
+  const aplicar_presupuesto = document.getElementById('tx-aplicar-presupuesto').checked;
+  const nota = document.getElementById('tx-nota').value.trim();
+
+  const uploadedUrl = await uploadFileToStorage('tx-voucher-file', 'vouchers');
+  const voucher_url = uploadedUrl || document.getElementById('tx-voucher-existing').value || '';
+
+  const payload = {
+    tipo,
+    clasificacion,
+    categoria,
+    detalle_items,
+    monto,
+    fecha,
+    mes_fiscal: fecha.slice(0, 7),
+    aplicar_presupuesto,
+    medio_pago,
+    cuenta_id,
+    ...((cuotas > 1 || monthTransactions.find(t => t.id === editId)?.cuotas > 1) ? { cuotas, cuota_monto } : {}),
+    num_operacion,
+    voucher_url,
+    nota,
+    responsable: getActiveUserName(),
+    origen: 'Movimiento'
+  };
+
+  const { error } = editId
+    ? await sb.from('transacciones').update(payload).eq('id', editId)
+    : await sb.from('transacciones').insert([payload]);
+
+  if (error) {
+    showNotifyModal('Error al guardar movimiento: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  closeModal('tx-modal');
+  await loadMonthTransactions();
+  showNotifyModal(
+    (editId ? 'Se editó el movimiento correctamente.' : 'Se registró movimiento correctamente.') + avisoPresupuestos(presAntes),
+    editId ? 'Movimiento Actualizado' : 'Movimiento Registrado'
+  );
+});
+
+function deleteTransaction(id) {
+  showConfirmModal(
+    '¿Estás seguro de eliminar este registro? Si corresponde a una cuota de deuda, se revertirá el saldo pagado.',
+    async () => {
+      const { error } = await sb.from('transacciones').delete().eq('id', id);
+      if (error) {
+        showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error');
+        return;
+      }
+      Promise.all([loadMonthTransactions(), loadDeudas(), loadPrestamos()]);
+      showNotifyModal('Se eliminó el registro correctamente.', 'Registro Eliminado');
+    }
+  );
+}
+
+async function loadMonthTransactions() {
+  const mes = document.getElementById('month-selector').value;
+
+  // Todas las consultas van en paralelo (antes iban una tras otra y la app tardaba más en responder).
+  const [{ data: currentData, error }, { data: prevData }] = await Promise.all([
+    sb.from('transacciones')
+      .select('*')
+      .eq('mes_fiscal', mes)
+      .order('fecha', { ascending: false })
+      .order('created_at', { ascending: false }),
+    sb.from('transacciones')
+      .select('tipo, monto')
+      .lt('mes_fiscal', mes),
+    loadPrevMonthTotals(mes),
+    loadCuentas() // las cuentas, para mostrar sus nombres en las listas
+  ]);
+
+  if (error) return;
+  monthTransactions = currentData || [];
+
+  // Las transferencias (p. ej. pago de tarjeta) solo mueven dinero entre cuentas: no suman ni restan.
+
+  previousMonthsCarryover = (prevData || []).reduce((acc, tx) => {
+    const m = Number(tx.monto) || 0;
+    if (tx.tipo === 'Ingreso') return acc + m;
+    if (tx.tipo === 'Egreso') return acc - m;
+    return acc;
+  }, 0);
+
+  renderResumenKPIs();
+  renderResumenCharts();
+  renderResumenHistorial();
+  renderMovimientosBandeja();
+  renderRecurrentesBandeja();
+  renderDeudasBandeja();
+  renderPresupuestos();
+  renderMetricas();
+  renderPrestamos(); // nombres de cuentas al día
+}
+
+function renderResumenKPIs() {
+  let ingresos = 0;
+  let egresos = 0;
+  let hormiga = 0;
+
+  monthTransactions.forEach(tx => {
+    const m = Number(tx.monto) || 0;
+    if (tx.tipo === 'Ingreso') {
+      ingresos += m;
+    } else if (tx.tipo === 'Egreso') {
+      // Todo egreso (incluyendo Gasto Hormiga) se suma al total de egresos y se resta del balance
+      egresos += m;
+      if (tx.clasificacion === 'Gasto Hormiga') {
+        hormiga += m;
+      }
+    }
+  });
+
+  const balanceReal = previousMonthsCarryover + ingresos - egresos;
+  const baseDisponible = previousMonthsCarryover + ingresos;
+  const pctAhorro = baseDisponible > 0 ? ((balanceReal / baseDisponible) * 100).toFixed(1) : '0.0';
+  const pctHormiga = egresos > 0 ? ((hormiga / egresos) * 100).toFixed(1) : '0.0';
+
+  document.getElementById('kpi-ingresos').textContent = `${money(ingresos)}`;
+  document.getElementById('kpi-ingresos-sub').textContent = `${monthTransactions.filter(t => t.tipo === 'Ingreso').length} registros del mes`;
+
+  document.getElementById('kpi-egresos').textContent = `${money(egresos)}`;
+  document.getElementById('kpi-egresos-sub').textContent = `Incluye ${money(hormiga)} en gastos hormiga`;
+
+  const balEl = document.getElementById('kpi-balance');
+  balEl.textContent = `${money(balanceReal)}`;
+  balEl.className = `fv-amount text-2xl font-bold mt-1 ${balanceReal >= 0 ? 'text-white' : 'text-rose-400'}`;
+
+  const subSaldo = previousMonthsCarryover !== 0
+    ? `Incluye ${money(previousMonthsCarryover)} de saldo anterior (${pctAhorro}% disp.)`
+    : `Tasa de ahorro: ${pctAhorro}%`;
+  document.getElementById('kpi-ahorro-pct').textContent = subSaldo;
+
+  document.getElementById('kpi-hormiga').textContent = `${money(hormiga)}`;
+  document.getElementById('kpi-hormiga-sub').textContent = `${pctHormiga}% de los egresos (descontado del balance)`;
+}
+
+function resetHistorialPage() {
+  historialCurrentPage = 1;
+  renderResumenHistorial();
+}
+
+function changeHistorialPage(delta) {
+  historialCurrentPage += delta;
+  renderResumenHistorial();
+}
+
+function renderResumenHistorial() {
+  const origenFilter = document.getElementById('resumen-filter-origen').value;
+  const pageSize = parseInt(document.getElementById('resumen-page-size')?.value || '10', 10);
+
+  const filtered = monthTransactions.filter(t => origenFilter === 'Todos' || t.origen === origenFilter);
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+
+  if (historialCurrentPage > totalPages) historialCurrentPage = totalPages;
+  if (historialCurrentPage < 1) historialCurrentPage = 1;
+
+  const startIdx = (historialCurrentPage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, totalItems);
+  const pageItems = filtered.slice(startIdx, endIdx);
+
+  const pageInfoEl = document.getElementById('resumen-page-info');
+  if (pageInfoEl) {
+    pageInfoEl.textContent = totalItems
+      ? `Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} registros`
+      : 'Mostrando 0 de 0 registros';
+  }
+
+  const pageIndEl = document.getElementById('resumen-page-indicator');
+  if (pageIndEl) pageIndEl.textContent = `Página ${historialCurrentPage} de ${totalPages}`;
+
+  const prevBtn = document.getElementById('btn-prev-page');
+  const nextBtn = document.getElementById('btn-next-page');
+  if (prevBtn) prevBtn.disabled = historialCurrentPage <= 1;
+  if (nextBtn) nextBtn.disabled = historialCurrentPage >= totalPages;
+
+  const container = document.getElementById('resumen-historial-list');
+  if (!pageItems.length) {
+    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay registros en este periodo.</p>';
+    return;
+  }
+
+  container.innerHTML = pageItems.map(tx => {
+    const isIngreso = tx.tipo === 'Ingreso';
+    const isTransfer = tx.tipo === 'Transferencia';
+    const badgeColor = tx.origen === 'Deuda'
+      ? 'bg-amber-500/20 text-amber-300'
+      : tx.origen === 'Recurrente'
+        ? 'bg-blue-500/20 text-blue-300'
+        : 'bg-slate-700 text-slate-300';
+
+    return `
+      <div class="py-2.5 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium text-white truncate">${escapeHtml(tx.categoria)}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full ${isTransfer ? 'bg-violet-500/20 text-violet-300' : badgeColor}">${isTransfer ? 'Transferencia' : escapeHtml(tx.origen)}</span>
+            ${tx.voucher_url ? `<a href="${escapeHtml(tx.voucher_url)}" target="_blank" rel="noopener" title="Ver voucher" class="text-xs text-emerald-400 hover:underline">📎</a>` : ''}
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">
+            ${escapeHtml(tx.fecha)} • ${escapeHtml(tx.responsable)} • ${escapeHtml(describeCuentaTx(tx))}${tx.num_operacion ? ` (Op: ${escapeHtml(tx.num_operacion)})` : ''}${tx.detalle_items ? ` • Ítems: ${escapeHtml(tx.detalle_items)}` : ''}${tx.nota ? ` • ${escapeHtml(tx.nota)}` : ''}
+          </p>
+        </div>
+        <span class="fv-amount text-sm font-semibold shrink-0 whitespace-nowrap ${isTransfer ? 'text-violet-300' : isIngreso ? 'text-emerald-400' : 'text-rose-400'}">
+          ${isTransfer ? '⇄' : isIngreso ? '+' : '-'} ${money(Number(tx.monto))}
+        </span>
+      </div>
+    `;
+  }).join('');
+}
+
+function resetMovPage() {
+  movCurrentPage = 1;
+  renderMovimientosBandeja();
+}
+
+function changeMovPage(delta) {
+  movCurrentPage += delta;
+  renderMovimientosBandeja();
+}
+
+function renderMovimientosBandeja() {
+  const tipoFilter = document.getElementById('mov-filter-tipo').value;
+  const pageSize = parseInt(document.getElementById('mov-page-size')?.value || '10', 10);
+
+  const filtered = monthTransactions.filter(t => tipoFilter === 'Todos' || t.tipo === tipoFilter);
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+
+  if (movCurrentPage > totalPages) movCurrentPage = totalPages;
+  if (movCurrentPage < 1) movCurrentPage = 1;
+
+  const startIdx = (movCurrentPage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, totalItems);
+  const pageItems = filtered.slice(startIdx, endIdx);
+
+  const movInfoEl = document.getElementById('mov-page-info');
+  if (movInfoEl) {
+    movInfoEl.textContent = totalItems
+      ? `Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} registros`
+      : 'Mostrando 0 de 0 registros';
+  }
+  const movIndEl = document.getElementById('mov-page-indicator');
+  if (movIndEl) movIndEl.textContent = `Página ${movCurrentPage} de ${totalPages}`;
+  const movPrev = document.getElementById('mov-prev-btn');
+  const movNext = document.getElementById('mov-next-btn');
+  if (movPrev) movPrev.disabled = movCurrentPage <= 1;
+  if (movNext) movNext.disabled = movCurrentPage >= totalPages;
+
+  const container = document.getElementById('movimientos-bandeja');
+  if (!pageItems.length) {
+    container.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">No hay movimientos registrados para el filtro seleccionado.</p>';
+    return;
+  }
+
+  container.innerHTML = pageItems.map(tx => {
+    const isIngreso = tx.tipo === 'Ingreso';
+    const isTransfer = tx.tipo === 'Transferencia';
+    return `
+      <div class="py-3 flex items-center justify-between gap-3">
+        <div class="min-w-0 space-y-0.5">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-semibold text-white truncate">${escapeHtml(tx.categoria)}</span>
+            <span class="hidden sm:inline text-[11px] text-slate-400 shrink-0">(${escapeHtml(tx.clasificacion)})</span>
+            ${tx.voucher_url ? `<a href="${escapeHtml(tx.voucher_url)}" target="_blank" rel="noopener" title="Ver Voucher" class="text-xs text-emerald-400 hover:underline">📎 Voucher</a>` : ''}
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">
+            ${escapeHtml(tx.fecha)} • ${escapeHtml(describeCuentaTx(tx))}${tx.num_operacion ? ` • Op: ${escapeHtml(tx.num_operacion)}` : ''} • Por: <span class="text-emerald-400">${escapeHtml(tx.responsable)}</span>
+          </p>
+          ${tx.detalle_items ? `<p class="text-[11px] text-amber-300/90 truncate">Compras: ${escapeHtml(tx.detalle_items)}</p>` : ''}
+          ${tx.nota ? `<p class="text-[11px] text-slate-500 truncate">Nota: ${escapeHtml(tx.nota)}</p>` : ''}
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <span class="fv-amount text-sm font-bold whitespace-nowrap ${isTransfer ? 'text-violet-300' : isIngreso ? 'text-emerald-400' : 'text-rose-400'}">
+            ${isTransfer ? '⇄' : isIngreso ? '+' : '-'} ${money(Number(tx.monto))}
+          </span>
+          <div class="flex items-center gap-1.5">
+          ${tx.origen === 'Movimiento' && !isTransfer && !tx.prestamo_id ? `
+            <button type="button" onclick="openEditMovementModal('${tx.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+          ` : ''}
+          <button type="button" onclick="deleteTransaction('${tx.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs">🗑️</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderResumenCharts() {
+  const egresosCat = {};
+  const egresosClasif = {};
+  const ingresosTipo = {};
+
+  monthTransactions.forEach(tx => {
+    const m = Number(tx.monto) || 0;
+    if (tx.tipo === 'Egreso') {
+      egresosCat[tx.categoria] = (egresosCat[tx.categoria] || 0) + m;
+      egresosClasif[tx.clasificacion] = (egresosClasif[tx.clasificacion] || 0) + m;
+    } else if (tx.tipo === 'Ingreso') {
+      ingresosTipo[tx.categoria] = (ingresosTipo[tx.categoria] || 0) + m;
+    }
+  });
+
+  if (chartCatInstance) chartCatInstance.destroy();
+  if (chartClasifInstance) chartClasifInstance.destroy();
+  if (chartIngresosTipoInstance) chartIngresosTipoInstance.destroy();
+
+  const ctxCat = document.getElementById('chart-categorias')?.getContext('2d');
+  if (ctxCat) {
+    chartCatInstance = new Chart(ctxCat, {
+      type: 'doughnut',
+      data: {
+        labels: Object.keys(egresosCat).map(k => t(k)),
+        datasets: [{
+          data: Object.values(egresosCat),
+          backgroundColor: ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '#14B8A6', '#EC4899'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { color: chartTextColor(), font: { size: 10 } } } }
+      }
+    });
+  }
+
+  const ctxClasif = document.getElementById('chart-clasificacion')?.getContext('2d');
+  if (ctxClasif) {
+    chartClasifInstance = new Chart(ctxClasif, {
+      type: 'bar',
+      data: {
+        labels: Object.keys(egresosClasif).map(k => t(k)),
+        datasets: [{
+          label: t('Egresos (S/)'),
+          data: Object.values(egresosClasif),
+          backgroundColor: '#3B82F6',
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { ticks: { color: chartTickColor(), font: { size: 10 } }, grid: { display: false } },
+          y: { ticks: { color: chartTickColor() }, grid: { color: chartGridColor() } }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  const ctxIng = document.getElementById('chart-ingresos-tipo')?.getContext('2d');
+  if (ctxIng) {
+    chartIngresosTipoInstance = new Chart(ctxIng, {
+      type: 'doughnut',
+      data: {
+        labels: Object.keys(ingresosTipo).map(k => t(k)),
+        datasets: [{
+          data: Object.values(ingresosTipo),
+          backgroundColor: ['#10B981', '#34D399', '#059669', '#0EA5E9', '#6366F1'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { color: chartTextColor(), font: { size: 10 } } } }
+      }
+    });
+  }
+}
+
+function exportHistorialExcel() {
+  if (!monthTransactions.length) {
+    showNotifyModal('No hay movimientos registrados en este mes para exportar.', 'Sin datos', 'error');
+    return;
+  }
+
+  const rows = monthTransactions.map(tx => ({
+    [t('Fecha')]: tx.fecha,
+    [t('Origen')]: t(tx.origen),
+    [t('Tipo')]: t(tx.tipo),
+    [t('Clasificación')]: t(tx.clasificacion),
+    [t('Categoría')]: t(tx.categoria),
+    [t('Detalle Compra')]: tx.detalle_items || '',
+    [t('Medio de Pago')]: tx.medio_pago,
+    [t('Cuenta destino')]: tx.cuenta_destino_id ? getCuentaNombre(tx.cuenta_destino_id) : '',
+    [t('N° Operación')]: tx.num_operacion || '',
+    [t('Nota')]: tx.nota || '',
+    [t('Usuario')]: tx.responsable,
+    [t('Monto (S/)')]: Number(tx.monto)
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Resumen_FinVault');
+  const mes = document.getElementById('month-selector').value;
+  XLSX.writeFile(wb, `FinVault_${mes}.xlsx`);
+  showNotifyModal(`Se exportaron ${rows.length} registros a Excel correctamente.`, 'Exportación Lista');
+}
+
+// ============================================================================
+// MÓDULO 3: PAGOS RECURRENTES Y DEUDAS (TABS, FILTROS, PAGINACIÓN Y PROCESAR)
+// ============================================================================
+function switchRecurrentesTab(tab) {
+  const isRec = tab === 'recurrentes';
+  document.getElementById('tab-panel-recurrentes').classList.toggle('hidden', !isRec);
+  document.getElementById('tab-panel-deudas').classList.toggle('hidden', isRec);
+
+  document.getElementById('tab-btn-recurrentes').className = `pb-2.5 text-xs font-semibold border-b-2 transition ${isRec ? 'border-emerald-400 text-emerald-400' : 'border-transparent text-slate-400'}`;
+  document.getElementById('tab-btn-deudas').className = `pb-2.5 text-xs font-semibold border-b-2 transition ${!isRec ? 'border-emerald-400 text-emerald-400' : 'border-transparent text-slate-400'}`;
+}
+
+function projectDateToMonth(baseDateStr, targetYM) {
+  if (!baseDateStr || !targetYM) return baseDateStr || '';
+  const day = parseInt(baseDateStr.split('-')[2], 10) || 1;
+  const [y, m] = targetYM.split('-').map(Number);
+  const lastDayOfTarget = new Date(y, m, 0).getDate();
+  const clampedDay = Math.min(day, lastDayOfTarget);
+  return `${targetYM}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+// --- TAB 1: PAGOS RECURRENTES ---
+async function loadRecurrentes() {
+  const { data, error } = await sb.from('conceptos_recurrentes').select('*').order('fecha_vencimiento', { ascending: true });
+  if (error) return;
+  recurrentesCache = data || [];
+
+  const cats = [...new Set(recurrentesCache.map(r => r.categoria))];
+  const catSelect = document.getElementById('rec-filter-cat');
+  if (catSelect) {
+    catSelect.innerHTML = '<option value="Todas">Todas</option>' + cats.map(c => `<option value="${c}">${c}</option>`).join('');
+  }
+
+  renderRecurrentesBandeja();
+}
+
+function openRecurrenteModal(editId = '') {
+  document.getElementById('rec-form').reset();
+  document.getElementById('rec-edit-id').value = editId;
+
+  if (editId) {
+    const item = recurrentesCache.find(r => r.id === editId);
+    if (!item) return;
+    document.getElementById('rec-modal-title').textContent = 'Editar Pago Recurrente';
+    document.getElementById('rec-nombre').value = item.nombre;
+    document.getElementById('rec-tipo').value = item.tipo;
+    document.getElementById('rec-clasificacion').value = item.clasificacion;
+    document.getElementById('rec-categoria').value = item.categoria;
+    document.getElementById('rec-monto').value = item.monto_estimado;
+    document.getElementById('rec-vencimiento').value = item.fecha_vencimiento;
+  } else {
+    document.getElementById('rec-modal-title').textContent = 'Nuevo Pago Recurrente';
+    initDefaultDates();
+  }
+  openModal('rec-modal');
+}
+
+document.getElementById('rec-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('rec-edit-id').value;
+  const payload = {
+    nombre: document.getElementById('rec-nombre').value.trim(),
+    tipo: document.getElementById('rec-tipo').value,
+    clasificacion: document.getElementById('rec-clasificacion').value,
+    categoria: document.getElementById('rec-categoria').value,
+    monto_estimado: parseFloat(document.getElementById('rec-monto').value),
+    fecha_vencimiento: document.getElementById('rec-vencimiento').value,
+    responsable: getActiveUserName()
+  };
+
+  const { error } = editId
+    ? await sb.from('conceptos_recurrentes').update(payload).eq('id', editId)
+    : await sb.from('conceptos_recurrentes').insert([payload]);
+
+  if (error) {
+    showNotifyModal('Error al guardar pago recurrente: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  closeModal('rec-modal');
+  loadRecurrentes();
+  showNotifyModal(
+    editId ? 'Se editó el pago recurrente correctamente.' : 'Se registró pago recurrente correctamente.',
+    editId ? 'Pago Recurrente Actualizado' : 'Pago Recurrente Registrado'
+  );
+});
+
+function resetRecPage() {
+  recCurrentPage = 1;
+  renderRecurrentesBandeja();
+}
+
+function changeRecPage(delta) {
+  recCurrentPage += delta;
+  renderRecurrentesBandeja();
+}
+
+function renderRecurrentesBandeja() {
+  const desde = document.getElementById('rec-filter-desde').value;
+  const hasta = document.getElementById('rec-filter-hasta').value;
+  const tipo = document.getElementById('rec-filter-tipo').value;
+  const cat = document.getElementById('rec-filter-cat').value;
+  const pageSize = parseInt(document.getElementById('rec-page-size')?.value || '10', 10);
+  const mesActivo = document.getElementById('month-selector').value;
+
+  const projected = recurrentesCache
+    .filter(r => {
+      const startYM = (r.fecha_vencimiento || '').slice(0, 7);
+      return !startYM || mesActivo >= startYM;
+    })
+    .map(r => {
+      const vencMes = projectDateToMonth(r.fecha_vencimiento, mesActivo);
+      const pagadoMes = monthTransactions.some(tx => tx.origen === 'Recurrente' && tx.recurrente_id === r.id);
+      return { ...r, vencMes, pagadoMes };
+    });
+
+  const filtered = projected.filter(r => {
+    if (desde && r.vencMes < desde) return false;
+    if (hasta && r.vencMes > hasta) return false;
+    if (tipo !== 'Todos' && r.tipo !== tipo) return false;
+    if (cat !== 'Todas' && r.categoria !== cat) return false;
+    return true;
+  });
+
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (recCurrentPage > totalPages) recCurrentPage = totalPages;
+  if (recCurrentPage < 1) recCurrentPage = 1;
+
+  const startIdx = (recCurrentPage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, totalItems);
+  const pageItems = filtered.slice(startIdx, endIdx);
+
+  const recInfoEl = document.getElementById('rec-page-info');
+  if (recInfoEl) {
+    recInfoEl.textContent = totalItems
+      ? `Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} registros`
+      : 'Mostrando 0 de 0 registros';
+  }
+  const recIndEl = document.getElementById('rec-page-indicator');
+  if (recIndEl) recIndEl.textContent = `Página ${recCurrentPage} de ${totalPages}`;
+  const recPrev = document.getElementById('rec-prev-btn');
+  const recNext = document.getElementById('rec-next-btn');
+  if (recPrev) recPrev.disabled = recCurrentPage <= 1;
+  if (recNext) recNext.disabled = recCurrentPage >= totalPages;
+
+  const container = document.getElementById('recurrentes-bandeja');
+  if (!pageItems.length) {
+    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay pagos recurrentes que coincidan con el filtro.</p>';
+    return;
+  }
+
+  container.innerHTML = pageItems.map(r => `
+    <div class="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-semibold text-white">${r.nombre}</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">${r.categoria}</span>
+        </div>
+        <p class="text-[11px] text-slate-400">Vence: ${r.vencMes} • ${r.clasificacion} • Monto: <strong class="fv-amount text-slate-200">${money(Number(r.monto_estimado))}</strong></p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        ${r.pagadoMes
+          ? '<span class="px-2.5 py-1 text-xs rounded-lg bg-emerald-500/20 text-emerald-300 font-medium">Pagado este mes ✓</span>'
+          : `<button type="button" onclick="openProcesarPagoModal('Recurrente', '${r.id}', '${r.vencMes}')" class="fv-btn-primary py-1.5 px-3">Pagar</button>`
+        }
+        <button type="button" onclick="openRecurrenteModal('${r.id}')" title="Editar recurrente" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// --- TAB 2: DEUDAS ---
+function calcCuotasPendientes() {
+  const tot = parseInt(document.getElementById('deuda-cuotas-totales').value, 10) || 0;
+  const pag = parseInt(document.getElementById('deuda-cuotas-pagadas').value, 10) || 0;
+  document.getElementById('deuda-cuotas-pendientes').value = Math.max(0, tot - pag);
+}
+
+async function loadDeudas() {
+  const { data, error } = await sb.from('deudas_cuotas').select('*').order('fecha_vencimiento', { ascending: true });
+  if (error) return;
+  deudasCache = data || [];
+  renderDeudasGlobalProgress();
+  renderDeudasBandeja();
+}
+
+function renderDeudasGlobalProgress() {
+  const totalGlobal = deudasCache.reduce((acc, d) => acc + Number(d.monto_total), 0);
+  const pagadoGlobal = deudasCache.reduce((acc, d) => acc + Number(d.monto_pagado), 0);
+  const pct = totalGlobal > 0 ? Math.min(100, (pagadoGlobal / totalGlobal) * 100).toFixed(1) : '0.0';
+
+  document.getElementById('deudas-global-pct').textContent = `${pct}%`;
+  document.getElementById('deudas-global-bar').style.width = `${pct}%`;
+  document.getElementById('deudas-global-texto').textContent = `Pagado ${money(pagadoGlobal)} de ${money(totalGlobal)}`;
+}
+
+function openDeudaModal(editId = '') {
+  document.getElementById('deuda-form').reset();
+  document.getElementById('deuda-edit-id').value = editId;
+
+  if (editId) {
+    const d = deudasCache.find(item => item.id === editId);
+    if (!d) return;
+    document.getElementById('deuda-modal-title').textContent = 'Editar Deuda';
+    document.getElementById('deuda-nombre').value = d.nombre;
+    document.getElementById('deuda-categoria').value = d.categoria;
+    document.getElementById('deuda-vencimiento').value = d.fecha_vencimiento || '';
+    document.getElementById('deuda-total').value = d.monto_total;
+    document.getElementById('deuda-pagado').value = d.monto_pagado;
+    document.getElementById('deuda-cuotas-totales').value = d.cuotas_totales;
+    document.getElementById('deuda-cuotas-pagadas').value = d.cuotas_pagadas;
+    document.getElementById('deuda-mensual').value = d.monto_mensual;
+    calcCuotasPendientes();
+  } else {
+    document.getElementById('deuda-modal-title').textContent = 'Registrar Deuda';
+    initDefaultDates();
+    calcCuotasPendientes();
+  }
+  openModal('deuda-modal');
+}
+
+document.getElementById('deuda-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('deuda-edit-id').value;
+  const monto_total = parseFloat(document.getElementById('deuda-total').value);
+  const monto_pagado = parseFloat(document.getElementById('deuda-pagado').value) || 0;
+
+  const payload = {
+    nombre: document.getElementById('deuda-nombre').value.trim(),
+    tipo: 'Egreso',
+    clasificacion: 'Cuota Deuda',
+    categoria: document.getElementById('deuda-categoria').value,
+    fecha_vencimiento: document.getElementById('deuda-vencimiento').value,
+    monto_total,
+    monto_pagado,
+    cuotas_totales: parseInt(document.getElementById('deuda-cuotas-totales').value, 10) || 1,
+    cuotas_pagadas: parseInt(document.getElementById('deuda-cuotas-pagadas').value, 10) || 0,
+    monto_mensual: parseFloat(document.getElementById('deuda-mensual').value),
+    estado: monto_pagado >= monto_total ? 'Pagada' : 'Activa'
+  };
+
+  const { error } = editId
+    ? await sb.from('deudas_cuotas').update(payload).eq('id', editId)
+    : await sb.from('deudas_cuotas').insert([payload]);
+
+  if (error) {
+    showNotifyModal('Error al guardar deuda: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  closeModal('deuda-modal');
+  loadDeudas();
+  showNotifyModal(
+    editId ? 'Se editó la deuda correctamente.' : 'Se registró la deuda correctamente.',
+    editId ? 'Deuda Actualizada' : 'Deuda Registrada'
+  );
+});
+
+function resetDeudaPage() {
+  deudaCurrentPage = 1;
+  renderDeudasBandeja();
+}
+
+function changeDeudaPage(delta) {
+  deudaCurrentPage += delta;
+  renderDeudasBandeja();
+}
+
+function renderDeudasBandeja() {
+  const desde = document.getElementById('deuda-filter-desde').value;
+  const hasta = document.getElementById('deuda-filter-hasta').value;
+  const estado = document.getElementById('deuda-filter-estado').value;
+  const cat = document.getElementById('deuda-filter-cat').value;
+  const pageSize = parseInt(document.getElementById('deuda-page-size')?.value || '10', 10);
+  const mesActivo = document.getElementById('month-selector').value;
+
+  const projected = deudasCache.map(d => {
+    const pendientes = Math.max(0, d.cuotas_totales - d.cuotas_pagadas);
+    const baseYM = (d.fecha_vencimiento || mesActivo).slice(0, 7);
+
+    const [bY, bM] = baseYM.split('-').map(Number);
+    const [tY, tM] = mesActivo.split('-').map(Number);
+    const monthDiff = (tY - bY) * 12 + (tM - bM);
+
+    const pagadaEnMesActivo = monthTransactions.some(tx => tx.origen === 'Deuda' && tx.deuda_id === d.id);
+    const vencMostrado = monthDiff > 0 ? projectDateToMonth(d.fecha_vencimiento, mesActivo) : (d.fecha_vencimiento || '');
+    const dentroDeVigencia = d.estado === 'Pagada' || monthDiff <= pendientes;
+
+    return { ...d, pendientes, vencMostrado, pagadaEnMesActivo, dentroDeVigencia };
+  }).filter(d => d.dentroDeVigencia);
+
+  const filtered = projected.filter(d => {
+    if (desde && d.vencMostrado && d.vencMostrado < desde) return false;
+    if (hasta && d.vencMostrado && d.vencMostrado > hasta) return false;
+    if (estado !== 'Todos' && d.estado !== estado) return false;
+    if (cat !== 'Todas' && d.categoria !== cat) return false;
+    return true;
+  });
+
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (deudaCurrentPage > totalPages) deudaCurrentPage = totalPages;
+  if (deudaCurrentPage < 1) deudaCurrentPage = 1;
+
+  const startIdx = (deudaCurrentPage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, totalItems);
+  const pageItems = filtered.slice(startIdx, endIdx);
+
+  const deudaInfoEl = document.getElementById('deuda-page-info');
+  if (deudaInfoEl) {
+    deudaInfoEl.textContent = totalItems
+      ? `Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} registros`
+      : 'Mostrando 0 de 0 registros';
+  }
+  const deudaIndEl = document.getElementById('deuda-page-indicator');
+  if (deudaIndEl) deudaIndEl.textContent = `Página ${deudaCurrentPage} de ${totalPages}`;
+  const deudaPrev = document.getElementById('deuda-prev-btn');
+  const deudaNext = document.getElementById('deuda-next-btn');
+  if (deudaPrev) deudaPrev.disabled = deudaCurrentPage <= 1;
+  if (deudaNext) deudaNext.disabled = deudaCurrentPage >= totalPages;
+
+  const container = document.getElementById('deudas-bandeja');
+  if (!pageItems.length) {
+    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay deudas registradas para el filtro seleccionado.</p>';
+    return;
+  }
+
+  container.innerHTML = pageItems.map(d => {
+    const pct = d.monto_total > 0 ? Math.min(100, (Number(d.monto_pagado) / Number(d.monto_total)) * 100).toFixed(1) : '0.0';
+
+    return `
+      <div class="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-2.5">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-white">${d.nombre}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">${d.categoria}</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              Pagado: <strong class="fv-amount text-emerald-400">${money(Number(d.monto_pagado))}</strong> / <span class="fv-amount">${money(Number(d.monto_total))}</span> • Cuota fija: <strong class="fv-amount">${money(Number(d.monto_mensual))}</strong>
+            </p>
+            <p class="text-[11px] text-slate-400">
+              Cuotas: ${d.cuotas_pagadas}/${d.cuotas_totales} (Pendientes: ${d.pendientes}) • Próximo vencimiento: <strong class="text-slate-200">${d.vencMostrado || 'N/A'}</strong>
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            ${d.estado === 'Pagada'
+              ? '<span class="px-2.5 py-1 text-xs rounded-lg bg-emerald-500/20 text-emerald-300 font-medium">Liquidada ✓</span>'
+              : d.pagadaEnMesActivo
+                ? '<span class="px-2.5 py-1 text-xs rounded-lg bg-emerald-500/20 text-emerald-300 font-medium">Cuota pagada este mes ✓</span>'
+                : `<button type="button" onclick="openProcesarPagoModal('Deuda', '${d.id}', '${d.vencMostrado}')" class="fv-btn-primary py-1.5 px-3">Pagar</button>`
+            }
+            <button type="button" onclick="openDeudaModal('${d.id}')" title="Editar deuda" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+          </div>
+        </div>
+
+        <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+          <div class="h-full bg-emerald-500" style="width: ${pct}%"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// --- MODAL COMPARTIDO: PROCESAR PAGO (PRECARGA, BANCO Y EXCEPCIÓN DE MONTO) ---
+function openProcesarPagoModal(origen, refId, projectedVenc = '') {
+  document.getElementById('procesar-pago-form').reset();
+  document.getElementById('pp-origen').value = origen;
+  document.getElementById('pp-ref-id').value = refId;
+  document.getElementById('pp-voucher-label').textContent = 'Adjuntar comprobante...';
+
+  const montoInput = document.getElementById('pp-monto');
+  const checkEdit = document.getElementById('pp-enable-monto');
+  checkEdit.checked = false;
+  montoInput.readOnly = true;
+  montoInput.classList.add('opacity-70', 'cursor-not-allowed');
+
+  if (origen === 'Recurrente') {
+    const item = recurrentesCache.find(r => r.id === refId);
+    if (!item) return;
+    document.getElementById('pp-modal-title').textContent = `Procesar Pago: ${item.nombre}`;
+    document.getElementById('pp-concepto').value = item.nombre;
+    document.getElementById('pp-tipo').value = item.tipo;
+    document.getElementById('pp-clasificacion').value = item.clasificacion;
+    document.getElementById('pp-categoria').value = item.categoria;
+    document.getElementById('pp-vencimiento').value = projectedVenc || item.fecha_vencimiento;
+    montoInput.value = item.monto_estimado;
+  } else {
+    const item = deudasCache.find(d => d.id === refId);
+    if (!item) return;
+    document.getElementById('pp-modal-title').textContent = `Procesar Cuota: ${item.nombre}`;
+    document.getElementById('pp-concepto').value = item.nombre;
+    document.getElementById('pp-tipo').value = item.tipo;
+    document.getElementById('pp-clasificacion').value = item.clasificacion;
+    document.getElementById('pp-categoria').value = item.categoria;
+    document.getElementById('pp-vencimiento').value = projectedVenc || item.fecha_vencimiento || '';
+    montoInput.value = item.monto_mensual;
+  }
+
+  initDefaultDates();
+  fillCuentaSelect('pp-medio-pago', { allowNone: true });
+  openModal('procesar-pago-modal');
+}
+
+function toggleMontoEdit(checkbox) {
+  const montoInput = document.getElementById('pp-monto');
+  montoInput.readOnly = !checkbox.checked;
+  montoInput.classList.toggle('opacity-70', !checkbox.checked);
+  montoInput.classList.toggle('cursor-not-allowed', !checkbox.checked);
+  if (checkbox.checked) montoInput.focus();
+}
+
+document.getElementById('procesar-pago-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const origen = document.getElementById('pp-origen').value;
+  const refId = document.getElementById('pp-ref-id').value;
+  const concepto = document.getElementById('pp-concepto').value;
+  const tipo = document.getElementById('pp-tipo').value;
+  const clasificacion = document.getElementById('pp-clasificacion').value;
+  const categoria = document.getElementById('pp-categoria').value;
+  const monto = parseFloat(document.getElementById('pp-monto').value);
+  const fechaPago = document.getElementById('pp-fecha-pago').value;
+  const presAntes = snapshotPresupuestos();
+  const ppCuentaId = document.getElementById('pp-medio-pago').value || null;
+  const medioPago = getCuentaNombre(ppCuentaId);
+  if (tipo === 'Egreso') {
+    const errSaldo = validarSaldo(ppCuentaId, monto);
+    if (errSaldo) {
+      showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
+      return;
+    }
+  }
+  const numOperacion = document.getElementById('pp-num-operacion').value.trim().toUpperCase();
+  const aplicarPresupuesto = document.getElementById('pp-aplicar-presupuesto').checked;
+  const notaUser = document.getElementById('pp-nota').value.trim();
+  const voucherUrl = await uploadFileToStorage('pp-voucher-file', 'vouchers');
+
+  const txPayload = {
+    tipo,
+    clasificacion,
+    categoria,
+    detalle_items: '',
+    monto,
+    fecha: fechaPago,
+    mes_fiscal: fechaPago.slice(0, 7),
+    aplicar_presupuesto: aplicarPresupuesto,
+    medio_pago: medioPago,
+    cuenta_id: ppCuentaId,
+    num_operacion: numOperacion,
+    voucher_url: voucherUrl,
+    nota: notaUser ? `${concepto} - ${notaUser}` : concepto,
+    responsable: getActiveUserName(),
+    origen,
+    recurrente_id: origen === 'Recurrente' ? refId : null,
+    deuda_id: origen === 'Deuda' ? refId : null
+  };
+
+  const { error } = await sb.from('transacciones').insert([txPayload]);
+  if (error) {
+    showNotifyModal('Error al procesar pago: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  closeModal('procesar-pago-modal');
+  Promise.all([loadMonthTransactions(), loadRecurrentes(), loadDeudas()]);
+  showNotifyModal(
+    (origen === 'Deuda'
+      ? 'Cuota procesada correctamente. El próximo vencimiento se actualizó al mes siguiente.'
+      : 'Pago recurrente procesado y registrado en el historial correctamente.') + avisoPresupuestos(presAntes),
+    'Pago Procesado'
+  );
+});
+
+// ============================================================================
+// MÓDULO: PRESUPUESTOS (TOTAL, CLASIFICACIÓN Y CATEGORÍA, CON AVISOS 80% / 100%)
+// ============================================================================
+let presupuestosCache = [];
+const PRESUPUESTO_UMBRALES = [80, 100];
+
+async function loadPresupuestos() {
+  const { data, error } = await sb.from('presupuestos').select('*').order('created_at', { ascending: true });
+  presupuestosCache = error ? [] : (data || []); // sin tabla todavía: la app sigue sin presupuestos
+  renderPresupuestos();
+}
+
+function txCuentaParaPresupuesto(tx, p) {
+  if (tx.tipo !== 'Egreso' || tx.aplicar_presupuesto === false) return false;
+  if (p.nivel === 'Total') return true;
+  if (p.nivel === 'Clasificación') return tx.clasificacion === p.clave;
+  return tx.categoria === p.clave;
+}
+
+// Avance de cada presupuesto activo sobre una lista de movimientos del mes.
+function calcAvancePresupuestos(txs = monthTransactions) {
+  const orden = { 'Total': 0, 'Clasificación': 1, 'Categoría': 2 };
+  return presupuestosCache
+    .filter(p => p.activo)
+    .map(p => {
+      const gastado = txs.reduce((a, tx) => a + (txCuentaParaPresupuesto(tx, p) ? Number(tx.monto) || 0 : 0), 0);
+      const limite = Number(p.monto_limite) || 0;
+      const pct = limite ? (gastado / limite) * 100 : 0;
+      return { ...p, gastado, limite, pct, restante: limite - gastado };
+    })
+    .sort((a, b) => orden[a.nivel] - orden[b.nivel] || b.pct - a.pct);
+}
+
+function presupuestoNombre(p) {
+  return p.nivel === 'Total' ? 'Todo el mes' : p.clave;
+}
+
+function presupuestoColor(pct) {
+  if (pct >= 100) return { bar: 'bg-rose-500', text: 'text-rose-400' };
+  if (pct >= 80) return { bar: 'bg-amber-400', text: 'text-amber-300' };
+  return { bar: 'bg-emerald-500', text: 'text-emerald-400' };
+}
+
+function presupuestoFilaHtml(p, conAcciones) {
+  const c = presupuestoColor(p.pct);
+  return `
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-white truncate">${escapeHtml(presupuestoNombre(p))}
+            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 ml-1">${escapeHtml(p.nivel)}</span></p>
+          <p class="text-[11px] text-slate-400">${moneyH(p.gastado)} de ${moneyH(p.limite)} ·
+            ${p.restante >= 0 ? `quedan ${moneyH(p.restante)}` : `<span class="text-rose-400">excedido por ${moneyH(-p.restante)}</span>`}</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-sm font-bold ${c.text}">${p.pct.toFixed(0)}%</span>
+          ${conAcciones ? `<button type="button" onclick="openPresupuestoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>` : ''}
+        </div>
+      </div>
+      <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full ${c.bar}" style="width:${Math.min(100, p.pct)}%"></div></div>
+    </div>`;
+}
+
+function renderPresupuestos() {
+  const avance = calcAvancePresupuestos();
+  const vacio = '<p class="text-xs text-slate-400 py-3 text-center">Aún no tienes presupuestos. Crea uno con "+ Nuevo presupuesto".</p>';
+
+  const lista = document.getElementById('presupuestos-list');
+  if (lista) lista.innerHTML = avance.length ? avance.map(p => presupuestoFilaHtml(p, true)).join('') : vacio;
+
+  const inactivos = presupuestosCache.filter(p => !p.activo);
+  const inactEl = document.getElementById('presupuestos-inactivos');
+  if (inactEl) {
+    inactEl.innerHTML = inactivos.length
+      ? `<p class="text-[11px] text-slate-500">Desactivados: ${inactivos.map(p =>
+          `<button type="button" onclick="openPresupuestoModal('${p.id}')" class="underline hover:text-slate-300">${escapeHtml(presupuestoNombre(p))}</button>`).join(', ')}</p>`
+      : '';
+  }
+
+  // Bloque compacto en el Resumen: los 4 más avanzados
+  const resumen = document.getElementById('resumen-presupuestos');
+  const card = document.getElementById('resumen-presupuestos-card');
+  if (resumen && card) {
+    card.classList.toggle('hidden', !avance.length);
+    const top = [...avance].sort((a, b) => b.pct - a.pct).slice(0, 4);
+    resumen.innerHTML = top.map(p => presupuestoFilaHtml(p, false)).join('');
+    const alertas = avance.filter(p => p.pct >= 80).length;
+    document.getElementById('resumen-presupuestos-alertas').textContent =
+      alertas ? `${alertas} en alerta` : 'Todo en orden';
+  }
+}
+
+// Foto del % de cada presupuesto antes de guardar un gasto, para avisar si cruza 80% o 100%.
+function snapshotPresupuestos() {
+  const snap = {};
+  calcAvancePresupuestos().forEach(p => { snap[p.id] = p.pct; });
+  return snap;
+}
+
+function avisoPresupuestos(antes) {
+  if (!antes) return '';
+  const avisos = [];
+  calcAvancePresupuestos().forEach(p => {
+    const prev = antes[p.id] ?? 0;
+    const cruzado = [...PRESUPUESTO_UMBRALES].reverse().find(u => prev < u && p.pct >= u);
+    if (cruzado === 100) avisos.push(`Llegaste al 100% de "${presupuestoNombre(p)}" (${money(p.gastado)} de ${money(p.limite)}).`);
+    else if (cruzado === 80) avisos.push(`Vas en ${p.pct.toFixed(0)}% de "${presupuestoNombre(p)}": te quedan ${money(p.restante)}.`);
+  });
+  return avisos.length ? ' ⚠️ ' + avisos.join(' ') : '';
+}
+
+// --- Crear / editar presupuesto ---
+function onPresNivelChange() {
+  const nivel = document.getElementById('pres-nivel').value;
+  const wrap = document.getElementById('pres-clave-wrapper');
+  const sel = document.getElementById('pres-clave');
+  wrap.classList.toggle('hidden', nivel === 'Total');
+  sel.required = nivel !== 'Total';
+  const egresos = CATALOGO_MOVIMIENTOS.Egreso;
+  if (nivel === 'Clasificación') {
+    sel.innerHTML = Object.keys(egresos).map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('');
+  } else if (nivel === 'Categoría') {
+    sel.innerHTML = Object.entries(egresos).map(([clas, cats]) =>
+      `<optgroup label="${escapeHtml(clas)}">${cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</optgroup>`
+    ).join('');
+  } else {
+    sel.innerHTML = '';
+  }
+}
+
+function openPresupuestoModal(editId = '') {
+  document.getElementById('presupuesto-form').reset();
+  document.getElementById('pres-edit-id').value = editId;
+  const p = editId ? presupuestosCache.find(x => x.id === editId) : null;
+  document.getElementById('pres-modal-title').textContent = p ? 'Editar presupuesto' : 'Nuevo presupuesto';
+  document.getElementById('pres-eliminar-btn').classList.toggle('hidden', !p);
+  document.getElementById('pres-nivel').disabled = !!p;
+  document.getElementById('pres-clave').disabled = !!p;
+  if (p) document.getElementById('pres-nivel').value = p.nivel;
+  onPresNivelChange();
+  if (p) {
+    document.getElementById('pres-clave').value = p.clave;
+    document.getElementById('pres-monto').value = p.monto_limite;
+    document.getElementById('pres-activo').checked = p.activo;
+  }
+  openModal('presupuesto-modal');
+}
+
+document.getElementById('presupuesto-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('pres-edit-id').value;
+  const nivel = document.getElementById('pres-nivel').value;
+  const clave = nivel === 'Total' ? '' : document.getElementById('pres-clave').value;
+  const monto_limite = parseFloat(document.getElementById('pres-monto').value);
+  const activo = document.getElementById('pres-activo').checked;
+
+  if (!editId && presupuestosCache.some(p => p.nivel === nivel && p.clave === clave)) {
+    showNotifyModal('Ya tienes un presupuesto para eso. Edítalo desde la lista.', 'Ya existe', 'error');
+    return;
+  }
+
+  const { error } = editId
+    ? await sb.from('presupuestos').update({ monto_limite, activo }).eq('id', editId)
+    : await sb.from('presupuestos').insert([{ nivel, clave, monto_limite, activo }]);
+  if (error) {
+    showNotifyModal('Error al guardar el presupuesto: ' + error.message, 'Error', 'error');
+    return;
+  }
+  closeModal('presupuesto-modal');
+  loadPresupuestos();
+  showNotifyModal(editId ? 'Presupuesto actualizado.' : 'Presupuesto creado.', 'Listo');
+});
+
+function eliminarPresupuesto() {
+  const id = document.getElementById('pres-edit-id').value;
+  if (!id) return;
+  showConfirmModal('¿Eliminar este presupuesto? Tus movimientos no se tocan.', async () => {
+    const { error } = await sb.from('presupuestos').delete().eq('id', id);
+    if (error) {
+      showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error');
+      return;
+    }
+    closeModal('presupuesto-modal');
+    loadPresupuestos();
+    showNotifyModal('Presupuesto eliminado.', 'Listo');
+  });
+}
+
+// ============================================================================
+// MÓDULO: TARJETAS Y CUENTAS (SALDOS, CRÉDITO USADO, PRÓXIMO PAGO, TRANSFERENCIAS)
+// ============================================================================
+const CUENTA_TIPO_ICON = { 'Crédito': '💳', 'Débito': '🏦', 'Billetera': '📱', 'Efectivo': '💵', 'Ahorro': '🐷' };
+
+function money(n) {
+  return `${FV_SIMBOLO} ${(Number(n) || 0).toLocaleString(FV_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function getCuentaNombre(id) {
+  if (!id) return 'Sin cuenta';
+  return cuentasCache.find(c => c.id === id)?.nombre || 'Cuenta eliminada';
+}
+
+function describeCuentaTx(tx) {
+  const nombre = id => cuentasCache.find(c => c.id === id)?.nombre;
+  if (tx.prestamo_id) {
+    const persona = getPrestamoPersona(tx.prestamo_id) || 'otra persona';
+    if (tx.tipo === 'Egreso') return `Préstamo a ${persona} (perdido)`;
+    if (tx.cuenta_id) return `${nombre(tx.cuenta_id) || 'Cuenta'} → préstamo a ${persona}`;
+    return `${persona} → ${nombre(tx.cuenta_destino_id) || 'sin cuenta'}`;
+  }
+  if (tx.tipo === 'Transferencia') {
+    return `${nombre(tx.cuenta_id) || tx.medio_pago || 'Cuenta'} → ${nombre(tx.cuenta_destino_id) || 'otra cuenta'}`;
+  }
+  return nombre(tx.cuenta_id) || tx.medio_pago || 'Sin cuenta';
+}
+
+// Llena un <select> con las cuentas activas. includeId fuerza a mostrar una cuenta archivada.
+function fillCuentaSelect(selectId, { allowNone = false, includeId = null, excludeId = null } = {}) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const previous = sel.value;
+  const lista = cuentasCache.filter(c => (c.activa || c.id === includeId) && c.id !== excludeId);
+  const groups = ['Crédito', 'Débito', 'Billetera', 'Efectivo', 'Ahorro'].map(tipo => {
+    const items = lista.filter(c => c.tipo === tipo);
+    if (!items.length) return '';
+    return `<optgroup label="${escapeHtml(tipo)}">${items.map(c =>
+      `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nombre)}</option>`).join('')}</optgroup>`;
+  }).join('');
+  const none = allowNone || !lista.length
+    ? `<option value="">${lista.length ? '— Sin cuenta —' : 'Sin cuentas: créalas en Tarjetas y Cuentas'}</option>`
+    : '';
+  sel.innerHTML = groups + none;
+  if (previous && [...sel.options].some(o => o.value === previous)) sel.value = previous;
+}
+
+function clampDay(year, monthIdx, day) {
+  const last = new Date(year, monthIdx + 1, 0).getDate();
+  return new Date(year, monthIdx, Math.min(day, last));
+}
+
+function toISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Último corte en o antes de hoy y la fecha de pago que le corresponde.
+function calcCicloTarjeta(cuenta, today) {
+  if (!cuenta.dia_corte) return null;
+  let corte = clampDay(today.getFullYear(), today.getMonth(), cuenta.dia_corte);
+  if (corte > today) corte = clampDay(today.getFullYear(), today.getMonth() - 1, cuenta.dia_corte);
+  let pago = null;
+  if (cuenta.dia_pago) {
+    const mesPago = cuenta.dia_pago > cuenta.dia_corte ? corte.getMonth() : corte.getMonth() + 1;
+    pago = clampDay(corte.getFullYear(), mesPago, cuenta.dia_pago);
+  }
+  return { corte: toISO(corte), pago: pago ? toISO(pago) : null };
+}
+
+async function loadCuentas() {
+  const base = 'id, tipo, monto, fecha, clasificacion, categoria, nota, cuenta_id, cuenta_destino_id';
+  let [{ data: cuentas, error }, { data: movs, error: movErr }] = await Promise.all([
+    sb.from('cuentas').select('*').order('created_at', { ascending: true }),
+    sb.from('transacciones').select(base + ', cuotas, cuota_monto')
+  ]);
+  if (movErr) {
+    // Aún no se corrió el script de cuotas: se lee sin esas columnas.
+    ({ data: movs } = await sb.from('transacciones').select(base));
+  }
+  historialMovs = movs || [];
+  if (error) {
+    // La tabla aún no existe (falta correr el script SQL): la app sigue funcionando sin cuentas.
+    cuentasCache = [];
+  } else {
+    cuentasCache = cuentas || [];
+  }
+
+  const today = new Date(getLocalTodayISO() + 'T00:00:00');
+  cuentasEstado = {};
+  comprasEnCuotas = [];
+  cuentasCache.forEach(c => {
+    const ciclo = c.tipo === 'Crédito' ? calcCicloTarjeta(c, today) : null;
+    cuentasEstado[c.id] = {
+      saldo: Number(c.saldo_inicial) || 0,   // para crédito: monto usado
+      usadoAlCorte: Number(c.saldo_inicial) || 0,
+      pagosDespuesCorte: 0,
+      movs: 0,
+      ciclo
+    };
+  });
+
+  // Billetera vinculada (ej. Yape usa el saldo de BCP): sus movimientos mueven la cuenta vinculada.
+  const cuentaReal = id => {
+    const c = cuentasCache.find(x => x.id === id);
+    const v = c?.cuenta_vinculada_id;
+    return v && v !== id && cuentasEstado[v] ? v : id;
+  };
+
+  (movs || []).forEach(tx => {
+    [tx.cuenta_id, tx.cuenta_destino_id].forEach(id => { if (id && cuentasEstado[id]) cuentasEstado[id].movs++; });
+    const cuentaTx = cuentasCache.find(c => c.id === tx.cuenta_id);
+    // Compra en cuotas con tarjeta de crédito: se maneja aparte.
+    if (tx.tipo === 'Egreso' && cuentaTx?.tipo === 'Crédito' && Number(tx.cuotas) > 1) {
+      registrarCompraEnCuotas(tx, cuentaTx, cuentasEstado[cuentaTx.id], today);
+      return;
+    }
+    const m = Number(tx.monto) || 0;
+    // efecto sobre el "dinero" de la cuenta: +entra, -sale
+    const efectos = [];
+    if (tx.tipo === 'Ingreso' && tx.cuenta_id) efectos.push([tx.cuenta_id, +m]);
+    if (tx.tipo === 'Egreso' && tx.cuenta_id) efectos.push([tx.cuenta_id, -m]);
+    if (tx.tipo === 'Transferencia') {
+      if (tx.cuenta_id) efectos.push([tx.cuenta_id, -m]);
+      if (tx.cuenta_destino_id) efectos.push([tx.cuenta_destino_id, +m]);
+    }
+    efectos.forEach(([idOriginal, delta]) => {
+      const id = cuentaReal(idOriginal);
+      const est = cuentasEstado[id];
+      const cuenta = cuentasCache.find(c => c.id === id);
+      if (!est || !cuenta) return;
+      if (cuenta.tipo === 'Crédito') {
+        // En crédito, gastar sube lo usado y pagar lo baja.
+        est.saldo -= delta;
+        if (est.ciclo) {
+          if (tx.fecha <= est.ciclo.corte) est.usadoAlCorte -= delta;
+          else if (delta > 0) est.pagosDespuesCorte += delta;
+        }
+      } else {
+        est.saldo += delta;
+      }
+    });
+  });
+
+  // La billetera vinculada muestra (y valida con) el saldo de su cuenta.
+  cuentasCache.forEach(c => {
+    const real = cuentaReal(c.id);
+    if (real !== c.id) {
+      cuentasEstado[c.id].saldo = cuentasEstado[real].saldo;
+      cuentasEstado[c.id].vinculadaA = real;
+    }
+  });
+
+  cuentasCache.forEach(c => {
+    const est = cuentasEstado[c.id];
+    if (c.tipo !== 'Crédito') return;
+    est.usado = Math.max(0, est.saldo);
+    est.disponible = c.limite_credito != null ? Number(c.limite_credito) - est.saldo : null;
+    est.porPagar = est.ciclo
+      ? Math.max(0, est.usadoAlCorte - est.pagosDespuesCorte)
+      : est.usado;
+  });
+
+  ['tx-medio-pago', 'pp-medio-pago'].forEach(id => fillCuentaSelect(id, { allowNone: true }));
+  renderTarjetasModulo();
+  renderProximosPagos();
+  renderMetas();
+}
+
+// --- Compras en cuotas ---
+let comprasEnCuotas = [];
+
+function onTxCuentaChange() {
+  const wrap = document.getElementById('tx-cuotas-wrapper');
+  if (!wrap) return;
+  const cuenta = cuentasCache.find(c => c.id === document.getElementById('tx-medio-pago').value);
+  const mostrar = document.getElementById('tx-tipo').value === 'Egreso' && cuenta?.tipo === 'Crédito';
+  wrap.classList.toggle('hidden', !mostrar);
+  if (!mostrar) document.getElementById('tx-cuotas').value = 1;
+  updateCuotasHint();
+}
+
+function updateCuotasHint() {
+  const hint = document.getElementById('tx-cuotas-hint');
+  if (!hint) return;
+  const monto = parseFloat(document.getElementById('tx-monto').value) || 0;
+  const n = parseInt(document.getElementById('tx-cuotas').value, 10) || 1;
+  const cuotaBanco = parseFloat(document.getElementById('tx-cuota-monto').value) || 0;
+  document.getElementById('tx-cuota-monto-wrap').classList.toggle('hidden', n <= 1);
+  if (n <= 1 || !monto) { hint.textContent = ''; return; }
+  if (cuotaBanco > 0 && cuotaBanco * n < monto - 0.005) {
+    hint.textContent = `Ojo: ${n} × ${money(cuotaBanco)} = ${money(cuotaBanco * n)}, menos que el precio. La cuota debe ser lo que pagas cada mes.`;
+    return;
+  }
+  const cuota = cuotaBanco > 0 ? cuotaBanco : monto / n;
+  const intereses = cuotaBanco > 0 ? cuotaBanco * n - monto : 0;
+  hint.textContent = `${n} cuotas de ${money(cuota)}` + (intereses > 0.005 ? ` · intereses ${money(intereses)} (total ${money(cuota * n)})` : ' · sin intereses');
+}
+
+['tx-medio-pago', 'tx-tipo'].forEach(id => document.getElementById(id)?.addEventListener('change', onTxCuentaChange));
+['tx-monto', 'tx-cuotas', 'tx-cuota-monto'].forEach(id => document.getElementById(id)?.addEventListener('input', updateCuotasHint));
+
+function totalCompraCredito(tx) {
+  const n = Number(tx.cuotas) || 1;
+  const c = Number(tx.cuota_monto) || 0;
+  return n > 1 && c > 0 ? c * n : Number(tx.monto) || 0;
+}
+
+// Cuántos cortes (estados de cuenta) hubo desde la compra hasta el último corte.
+function cortesDesde(fechaISO, cuenta, ultimoCorteISO) {
+  if (!cuenta.dia_corte || !ultimoCorteISO || fechaISO > ultimoCorteISO) return 0;
+  const [y, m] = fechaISO.split('-').map(Number);
+  let count = 0;
+  for (let i = 0; i < 72; i++) {
+    const corte = toISO(clampDay(y, m - 1 + i, cuenta.dia_corte));
+    if (corte > ultimoCorteISO) break;
+    if (corte >= fechaISO) count++;
+  }
+  return count;
+}
+
+function registrarCompraEnCuotas(tx, cuenta, est, today) {
+  if (!est) return;
+  const n = Number(tx.cuotas);
+  const total = totalCompraCredito(tx);
+  const cuota = total / n;
+  const facturadas = est.ciclo ? Math.min(n, cortesDesde(tx.fecha, cuenta, est.ciclo.corte)) : 0;
+  est.saldo += total;                       // el banco bloquea el total de la línea
+  if (est.ciclo) est.usadoAlCorte += cuota * facturadas; // a pagar: solo las cuotas ya facturadas
+  comprasEnCuotas.push({
+    id: tx.id,
+    cuentaId: cuenta.id,
+    cuentaNombre: cuenta.nombre,
+    concepto: tx.nota || tx.categoria || 'Compra',
+    fecha: tx.fecha,
+    n,
+    cuota,
+    total,
+    precio: Number(tx.monto) || 0,
+    intereses: Math.max(0, total - (Number(tx.monto) || 0)),
+    facturadas,
+    faltaPagar: cuota * (n - facturadas),
+    sinCorte: !est.ciclo
+  });
+}
+
+// Devuelve un mensaje si la cuenta no alcanza para el monto; null si está bien.
+// Al editar, se descuenta el monto original del mismo movimiento.
+function validarSaldo(cuentaId, monto, editTxId = '') {
+  const cuenta = cuentasCache.find(c => c.id === cuentaId);
+  const est = cuentasEstado[cuentaId];
+  if (!cuenta || !est || !(monto > 0)) return null;
+  let devolver = 0;
+  if (editTxId) {
+    const orig = monthTransactions.find(t => t.id === editTxId);
+    if (orig && orig.cuenta_id === cuentaId && orig.tipo === 'Egreso') {
+      devolver = cuenta.tipo === 'Crédito' ? totalCompraCredito(orig) : Number(orig.monto) || 0;
+    }
+  }
+  const ayuda = ' Si ese saldo no es real, corrígelo con ⚖️ en Tarjetas y Cuentas.';
+  if (cuenta.tipo === 'Crédito') {
+    if (cuenta.limite_credito == null) return null;
+    const disponible = Number(cuenta.limite_credito) - est.saldo + devolver;
+    if (monto > disponible + 0.005) {
+      return `La tarjeta "${cuenta.nombre}" solo tiene ${money(Math.max(0, disponible))} de crédito disponible y el monto es ${money(monto)}.` + ayuda;
+    }
+    return null;
+  }
+  const disponible = est.saldo + devolver;
+  if (monto > disponible + 0.005) {
+    return `"${cuenta.nombre}" solo tiene ${money(Math.max(0, disponible))} disponible y el monto es ${money(monto)}. Elige otra cuenta o registra primero el ingreso.` + ayuda;
+  }
+  return null;
+}
+
+function diasHasta(iso) {
+  const hoy = new Date(getLocalTodayISO() + 'T00:00:00');
+  return Math.round((new Date(iso + 'T00:00:00') - hoy) / 86400000);
+}
+
+function formatFechaCorta(iso) {
+  return new Date(iso + 'T00:00:00').toLocaleDateString(FV_LOCALE, { day: 'numeric', month: 'short' });
+}
+
+function renderTarjetasModulo() {
+  const resumenEl = document.getElementById('tarjetas-resumen');
+  const creditoEl = document.getElementById('tarjetas-credito-list');
+  const cuentasEl = document.getElementById('cuentas-list');
+  if (!resumenEl || !creditoEl || !cuentasEl) return;
+
+  const activas = cuentasCache.filter(c => c.activa);
+  const creditos = activas.filter(c => c.tipo === 'Crédito');
+  const otras = activas.filter(c => c.tipo !== 'Crédito' && c.tipo !== 'Ahorro');
+
+  const propias = otras.filter(c => !cuentasEstado[c.id].vinculadaA); // las vinculadas no se cuentan dos veces
+  const totalDinero = propias.reduce((a, c) => a + cuentasEstado[c.id].saldo, 0);
+  const totalUsado = creditos.reduce((a, c) => a + cuentasEstado[c.id].usado, 0);
+  const totalLimite = creditos.reduce((a, c) => a + (Number(c.limite_credito) || 0), 0);
+  const proximos = creditos
+    .filter(c => cuentasEstado[c.id].ciclo?.pago && cuentasEstado[c.id].porPagar > 0)
+    .sort((a, b) => cuentasEstado[a.id].ciclo.pago.localeCompare(cuentasEstado[b.id].ciclo.pago));
+  const prox = proximos[0];
+
+  const tile = (label, value, sub = '', color = 'text-white') => `
+    <div class="fv-card p-4">
+      <p class="text-xs text-slate-400">${label}</p>
+      <p class="text-xl font-bold ${color} mt-1">${value}</p>
+      ${sub ? `<p class="text-[11px] text-slate-400 mt-1">${sub}</p>` : ''}
+    </div>`;
+
+  resumenEl.innerHTML = [
+    tile('Dinero en cuentas', moneyH(totalDinero), `${propias.length} cuenta(s) de débito, billetera y efectivo`, 'text-emerald-400'),
+    tile('Crédito usado', moneyH(totalUsado), totalLimite ? `${((totalUsado / totalLimite) * 100).toFixed(0)}% de ${moneyH(totalLimite)}` : '', 'text-rose-400'),
+    tile('Crédito disponible', totalLimite ? moneyH(totalLimite - totalUsado) : '—', `${creditos.length} tarjeta(s)`),
+    prox
+      ? tile('Próximo pago', moneyH(cuentasEstado[prox.id].porPagar),
+          `${escapeHtml(prox.nombre)} · ${formatFechaCorta(cuentasEstado[prox.id].ciclo.pago)} (${describeDias(diasHasta(cuentasEstado[prox.id].ciclo.pago))})`, 'text-amber-400')
+      : tile('Próximo pago', '—', 'Sin pagos pendientes')
+  ].join('');
+
+  if (!cuentasCache.length) {
+    const msg = `<p class="text-xs text-slate-400 py-4 text-center col-span-full">Aún no tienes cuentas. Crea tus tarjetas y cuentas con "+ Nueva cuenta".</p>`;
+    creditoEl.innerHTML = msg;
+    cuentasEl.innerHTML = '';
+    return;
+  }
+
+  creditoEl.innerHTML = creditos.length ? creditos.map(c => {
+    const est = cuentasEstado[c.id];
+    const limite = Number(c.limite_credito) || 0;
+    const pct = limite ? Math.min(100, (est.usado / limite) * 100) : 0;
+    const dias = est.ciclo?.pago ? diasHasta(est.ciclo.pago) : null;
+    const urgente = dias != null && dias <= 5 && est.porPagar > 0;
+    return `
+      <div class="rounded-2xl p-4 border border-slate-700/70 space-y-3" style="background: linear-gradient(135deg, ${escapeHtml(c.color || '#334155')}33, var(--fv-card-end));">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[10px] uppercase tracking-wider text-slate-400">Crédito${c.banco ? ' · ' + escapeHtml(c.banco) : ''}</p>
+            <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
+          </div>
+          <div class="flex gap-1 shrink-0">
+            <button type="button" onclick="openAjusteModal('${c.id}')" title="Ajustar usado" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">⚖️</button>
+            <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>
+            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">🗑️</button>
+          </div>
+        </div>
+        <div class="flex justify-between text-xs">
+          <div><p class="text-slate-400">Disponible</p><p class="text-base font-bold text-white">${est.disponible != null ? moneyH(est.disponible) : '—'}</p></div>
+          <div class="text-right"><p class="text-slate-400">Usado ${limite ? pct.toFixed(0) + '%' : ''}</p><p class="text-base font-bold text-rose-400">${moneyH(est.usado)}</p>${limite ? `<p class="text-[11px] text-slate-400">Línea de crédito: <span class="font-semibold text-slate-300">${moneyH(limite)}</span></p>` : ''}</div>
+        </div>
+        ${limite ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full ${pct > 80 ? 'bg-rose-500' : pct > 50 ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>` : ''}
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-700/60">
+          <div class="text-[11px] text-slate-400">
+            ${est.ciclo ? `Corte ${formatFechaCorta(est.ciclo.corte)}${est.ciclo.pago ? ` · Pagar antes del ${formatFechaCorta(est.ciclo.pago)}` : ''}` : 'Agrega día de corte y de pago para ver tu fecha límite'}
+            ${dias != null && est.porPagar > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full whitespace-nowrap ${urgente ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-700 text-slate-300'}">${describeDias(dias)}</span>` : ''}
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-[10px] text-slate-400">A pagar</p>
+            <p class="text-sm font-bold ${est.porPagar > 0 ? 'text-amber-300' : 'text-emerald-400'}">${est.porPagar > 0 ? moneyH(est.porPagar) : 'Pagada'}</p>
+          </div>
+        </div>
+        ${est.porPagar > 0 ? `<button type="button" onclick="openTransferModal('${c.id}', ${est.porPagar.toFixed(2)})" class="w-full py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30 hover:bg-emerald-500/25">Registrar pago</button>` : ''}
+      </div>`;
+  }).join('') : '<p class="text-xs text-slate-400 col-span-full">No tienes tarjetas de crédito registradas.</p>';
+
+  const negativas = propias.filter(c => cuentasEstado[c.id].saldo < 0);
+  const avisoNeg = negativas.length
+    ? `<p class="col-span-full text-[11px] px-3 py-2 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">
+        ${negativas.length} cuenta(s) en negativo. Si se crearon al migrar tus movimientos antiguos empezaron en S/ 0: pulsa ⚖️ y escribe el saldo real que ves en tu banco.</p>`
+    : '';
+  const cuotasEl = document.getElementById('compras-cuotas-list');
+  const cuotasCard = document.getElementById('compras-cuotas-card');
+  const activasCuotas = comprasEnCuotas.filter(q => q.facturadas < q.n && cuentasCache.find(c => c.id === q.cuentaId)?.activa);
+  if (cuotasEl && cuotasCard) {
+    cuotasCard.classList.toggle('hidden', !activasCuotas.length);
+    const totalFalta = activasCuotas.reduce((a, q) => a + q.faltaPagar, 0);
+    const totalMes = activasCuotas.reduce((a, q) => a + q.cuota, 0);
+    document.getElementById('compras-cuotas-total').innerHTML =
+      `Cuotas por mes: ${moneyH(totalMes)} · Falta pagar: ${moneyH(totalFalta)}`;
+    cuotasEl.innerHTML = activasCuotas.map(q => {
+      const pct = (q.facturadas / q.n) * 100;
+      return `
+        <div class="py-3 space-y-1.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-white truncate">${escapeHtml(q.concepto)}</p>
+              <p class="text-[11px] text-slate-400">${escapeHtml(q.cuentaNombre)} · ${escapeHtml(q.fecha)} · precio ${moneyH(q.precio)}${q.intereses > 0.005 ? ` · intereses ${moneyH(q.intereses)}` : ' · sin intereses'}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-bold text-white">${moneyH(q.cuota)}<span class="text-[11px] font-normal text-slate-400">/mes</span></p>
+              <p class="text-[11px] text-slate-400">${q.sinCorte ? 'Agrega día de corte a la tarjeta' : `Cuota ${q.facturadas} de ${q.n}`} · falta ${moneyH(q.faltaPagar)}</p>
+            </div>
+          </div>
+          <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-blue-500" style="width:${pct}%"></div></div>
+        </div>`;
+    }).join('');
+  }
+
+  cuentasEl.innerHTML = avisoNeg + (otras.length ? otras.map(c => {
+    const est = cuentasEstado[c.id];
+    return `
+      <div class="rounded-2xl p-4 border border-slate-700/70 bg-slate-900/40 flex items-center justify-between gap-2" style="border-left: 4px solid ${escapeHtml(c.color || '#10B981')};">
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase tracking-wider text-slate-400">${CUENTA_TIPO_ICON[c.tipo] || ''} ${escapeHtml(c.tipo)}${c.banco ? ' · ' + escapeHtml(c.banco) : ''}</p>
+          <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
+          <p class="text-lg font-bold ${est.saldo < 0 ? 'text-rose-400' : 'text-emerald-400'}">${moneyH(est.saldo)}</p>
+          ${est.vinculadaA ? `<p class="text-[11px] text-slate-400">🔗 Usa el saldo de ${escapeHtml(getCuentaNombre(est.vinculadaA))}</p>` : ''}
+        </div>
+        <div class="flex flex-col gap-1 shrink-0">
+          ${est.vinculadaA ? '' : `<button type="button" onclick="openAjusteModal('${c.id}')" title="Ajustar saldo" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">⚖️</button>`}
+          <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>
+            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">🗑️</button>
+        </div>
+      </div>`;
+  }).join('') : '<p class="text-xs text-slate-400 col-span-full">No tienes cuentas de débito, billeteras ni efectivo registradas.</p>');
+}
+
+function describeDias(d) {
+  if (d < 0) return `vencido hace ${-d} día(s)`;
+  if (d === 0) return 'vence hoy';
+  if (d === 1) return 'vence mañana';
+  return `vence en ${d} días`;
+}
+
+// --- Crear / editar / archivar cuenta ---
+function onCuentaTipoChange() {
+  const tipo = document.getElementById('cuenta-tipo').value;
+  const esCredito = tipo === 'Crédito';
+  document.getElementById('cuenta-credito-fields').classList.toggle('hidden', !esCredito);
+  // Solo una billetera puede usar el saldo de otra cuenta (débito o efectivo).
+  const editId = document.getElementById('cuenta-edit-id').value;
+  const wrapV = document.getElementById('cuenta-vinculo-wrap');
+  const selV = document.getElementById('cuenta-vinculada');
+  if (wrapV && selV) {
+    const previo = selV.value;
+    const opciones = cuentasCache.filter(c => c.activa && c.id !== editId && (c.tipo === 'Débito' || c.tipo === 'Efectivo') && !c.cuenta_vinculada_id);
+    selV.innerHTML = '<option value="">— Tiene su propio saldo —</option>' +
+      opciones.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nombre)}</option>`).join('');
+    if (previo && opciones.some(c => c.id === previo)) selV.value = previo;
+    wrapV.classList.toggle('hidden', tipo !== 'Billetera');
+    if (tipo !== 'Billetera') selV.value = '';
+  }
+  onCuentaVinculoChange();
+  document.getElementById('cuenta-saldo-label').textContent = esCredito ? 'Monto usado hoy (S/)' : 'Saldo actual (S/)';
+  document.getElementById('cuenta-saldo-help').textContent = esCredito
+    ? 'Lo que ya debes en la tarjeta hoy, antes de registrar nuevas compras.'
+    : 'Lo que tienes hoy en esta cuenta. Desde aquí FinVault suma y resta tus movimientos.';
+}
+
+function onCuentaVinculoChange() {
+  const sel = document.getElementById('cuenta-vinculada');
+  const vinculada = !!sel?.value && document.getElementById('cuenta-tipo').value === 'Billetera';
+  document.getElementById('cuenta-saldo-wrap')?.classList.toggle('hidden', vinculada);
+}
+
+function openCuentaModal(editId = '') {
+  document.getElementById('cuenta-form').reset();
+  document.getElementById('cuenta-edit-id').value = editId;
+  const c = editId ? cuentasCache.find(x => x.id === editId) : null;
+  document.getElementById('cuenta-modal-title').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
+  document.getElementById('cuenta-archivar-btn').classList.toggle('hidden', !c);
+  if (c) {
+    document.getElementById('cuenta-tipo').value = c.tipo;
+    document.getElementById('cuenta-color').value = c.color || '#10B981';
+    document.getElementById('cuenta-nombre').value = c.nombre;
+    document.getElementById('cuenta-banco').value = c.banco || '';
+    document.getElementById('cuenta-saldo-inicial').value = c.saldo_inicial ?? 0;
+    document.getElementById('cuenta-limite').value = c.limite_credito ?? '';
+    document.getElementById('cuenta-dia-corte').value = c.dia_corte ?? '';
+    document.getElementById('cuenta-dia-pago').value = c.dia_pago ?? '';
+  }
+  onCuentaTipoChange();
+  if (c?.cuenta_vinculada_id) {
+    document.getElementById('cuenta-vinculada').value = c.cuenta_vinculada_id;
+    onCuentaVinculoChange();
+  }
+  openModal('cuenta-modal');
+}
+
+document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('cuenta-edit-id').value;
+  const tipo = document.getElementById('cuenta-tipo').value;
+  const esCredito = tipo === 'Crédito';
+  const numOrNull = id => {
+    const v = document.getElementById(id).value;
+    return v === '' ? null : Number(v);
+  };
+  const payload = {
+    tipo,
+    nombre: document.getElementById('cuenta-nombre').value.trim(),
+    banco: document.getElementById('cuenta-banco').value.trim(),
+    color: document.getElementById('cuenta-color').value,
+    saldo_inicial: Number(document.getElementById('cuenta-saldo-inicial').value) || 0,
+    limite_credito: esCredito ? numOrNull('cuenta-limite') : null,
+    dia_corte: esCredito ? numOrNull('cuenta-dia-corte') : null,
+    dia_pago: esCredito ? numOrNull('cuenta-dia-pago') : null
+  };
+  // Vínculo de billetera: solo se envía si se usa (así funciona aunque falte el script 07).
+  const vinculo = tipo === 'Billetera' ? (document.getElementById('cuenta-vinculada').value || null) : null;
+  const tenia = editId ? cuentasCache.find(x => x.id === editId)?.cuenta_vinculada_id : null;
+  if (vinculo || tenia) payload.cuenta_vinculada_id = vinculo;
+
+  const { error } = editId
+    ? await sb.from('cuentas').update(payload).eq('id', editId)
+    : await sb.from('cuentas').insert([payload]);
+  if (error) {
+    if (/cuenta_vinculada_id/.test(error.message)) {
+      showNotifyModal('Para vincular una billetera primero corre el script 07_billetera_vinculada.sql en Supabase.', 'Falta un paso', 'error');
+      return;
+    }
+    showNotifyModal('Error al guardar la cuenta: ' + error.message, 'Error', 'error');
+    return;
+  }
+  closeModal('cuenta-modal');
+  loadCuentas();
+  showNotifyModal(editId ? 'Se actualizó la cuenta.' : 'Se creó la cuenta.', 'Cuenta guardada');
+});
+
+function archivarCuenta() {
+  const id = document.getElementById('cuenta-edit-id').value;
+  if (!id) return;
+  showConfirmModal(
+    'La cuenta dejará de aparecer en las listas. Sus movimientos se conservan en el historial.',
+    async () => {
+      const { error } = await sb.from('cuentas').update({ activa: false }).eq('id', id);
+      if (error) {
+        showNotifyModal('Error al archivar: ' + error.message, 'Error', 'error');
+        return;
+      }
+      closeModal('cuenta-modal');
+      loadCuentas();
+      showNotifyModal('La cuenta se archivó.', 'Cuenta archivada');
+    },
+    'Archivar cuenta'
+  );
+}
+
+// --- Ajustar saldo (cuando el banco no cuadra) ---
+function openAjusteModal(id) {
+  const c = cuentasCache.find(x => x.id === id);
+  if (!c) return;
+  const est = cuentasEstado[id];
+  const esCredito = c.tipo === 'Crédito';
+  document.getElementById('ajuste-cuenta-id').value = id;
+  document.getElementById('ajuste-modal-title').textContent = `Ajustar ${c.nombre}`;
+  document.getElementById('ajuste-label').textContent = esCredito ? 'Monto usado real hoy (S/)' : 'Saldo real hoy (S/)';
+  document.getElementById('ajuste-help').textContent =
+    `FinVault calcula ${esCredito ? 'un usado' : 'un saldo'} de ${money(est.saldo)}. Escribe lo que muestra tu banco y se corrige sin crear un movimiento.`;
+  document.getElementById('ajuste-valor').value = est.saldo.toFixed(2);
+  openModal('ajuste-modal');
+}
+
+document.getElementById('ajuste-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('ajuste-cuenta-id').value;
+  const c = cuentasCache.find(x => x.id === id);
+  if (!c) return;
+  const objetivo = Number(document.getElementById('ajuste-valor').value) || 0;
+  const diferencia = objetivo - cuentasEstado[id].saldo;
+  const nuevoInicial = Math.round(((Number(c.saldo_inicial) || 0) + diferencia) * 100) / 100;
+  const { error } = await sb.from('cuentas').update({ saldo_inicial: nuevoInicial }).eq('id', id);
+  if (error) {
+    showNotifyModal('Error al ajustar: ' + error.message, 'Error', 'error');
+    return;
+  }
+  closeModal('ajuste-modal');
+  loadCuentas();
+  showNotifyModal('Saldo ajustado.', 'Listo');
+});
+
+// --- Pagar tarjeta / transferir entre cuentas ---
+function openTransferModal(destinoId = '', monto = '') {
+  if (cuentasCache.filter(c => c.activa).length < 2) {
+    showNotifyModal('Necesitas al menos dos cuentas para registrar un pago de tarjeta o una transferencia.', 'Faltan cuentas', 'error');
+    return;
+  }
+  document.getElementById('transfer-form').reset();
+  fillCuentaSelect('tr-origen');
+  fillCuentaSelect('tr-destino');
+  const origenSel = document.getElementById('tr-origen');
+  const destinoSel = document.getElementById('tr-destino');
+  if (destinoId) {
+    destinoSel.value = destinoId;
+    const primeraNoCredito = cuentasCache.find(c => c.activa && c.tipo !== 'Crédito' && c.tipo !== 'Ahorro' && c.id !== destinoId);
+    if (primeraNoCredito) origenSel.value = primeraNoCredito.id;
+  }
+  if (monto) document.getElementById('tr-monto').value = monto;
+  document.getElementById('tr-fecha').value = getLocalTodayISO();
+  openModal('transfer-modal');
+}
+
+document.getElementById('transfer-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const origenId = document.getElementById('tr-origen').value;
+  const destinoId = document.getElementById('tr-destino').value;
+  if (!origenId || !destinoId || origenId === destinoId) {
+    showNotifyModal('Elige dos cuentas distintas.', 'Revisa las cuentas', 'error');
+    return;
+  }
+  const destino = cuentasCache.find(c => c.id === destinoId);
+  const fecha = document.getElementById('tr-fecha').value;
+  const nota = document.getElementById('tr-nota').value.trim();
+  const esPagoTarjeta = destino?.tipo === 'Crédito';
+  const errSaldo = validarSaldo(origenId, parseFloat(document.getElementById('tr-monto').value));
+  if (errSaldo) {
+    showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
+    return;
+  }
+
+  const payload = {
+    tipo: 'Transferencia',
+    clasificacion: 'Transferencia',
+    categoria: esPagoTarjeta ? 'Pago de tarjeta' : destino?.tipo === 'Ahorro' ? 'Aporte a meta' : 'Transferencia entre cuentas',
+    detalle_items: '',
+    monto: parseFloat(document.getElementById('tr-monto').value),
+    fecha,
+    mes_fiscal: fecha.slice(0, 7),
+    aplicar_presupuesto: false,
+    medio_pago: getCuentaNombre(origenId),
+    cuenta_id: origenId,
+    cuenta_destino_id: destinoId,
+    num_operacion: document.getElementById('tr-num-operacion').value.trim().toUpperCase(),
+    voucher_url: '',
+    nota,
+    responsable: getActiveUserName(),
+    origen: 'Movimiento'
+  };
+
+  const { error } = await sb.from('transacciones').insert([payload]);
+  if (error) {
+    showNotifyModal('Error al registrar: ' + error.message, 'Error', 'error');
+    return;
+  }
+  closeModal('transfer-modal');
+  loadMonthTransactions();
+  showNotifyModal(esPagoTarjeta ? 'Pago de tarjeta registrado.' : 'Transferencia registrada.', 'Listo');
+});
+
+// ============================================================================
+// MÓDULO: METAS DE AHORRO (CADA META TIENE SU CUENTA DE TIPO 'AHORRO')
+// ============================================================================
+let metasCache = [];
+
+async function loadMetas() {
+  const { data, error } = await sb.from('metas').select('*').order('fecha_fin', { ascending: true });
+  metasCache = error ? [] : (data || []); // sin tabla todavía: la sección queda vacía
+  renderMetas();
+}
+
+function diasEntre(aISO, bISO) {
+  return Math.round((new Date(bISO + 'T00:00:00') - new Date(aISO + 'T00:00:00')) / 86400000);
+}
+
+function calcMeta(m) {
+  const ahorrado = Math.max(0, cuentasEstado[m.cuenta_id]?.saldo || 0);
+  const meta = Number(m.monto_meta) || 0;
+  const pct = meta ? Math.min(100, (ahorrado / meta) * 100) : 0;
+  const falta = Math.max(0, meta - ahorrado);
+  const hoy = getLocalTodayISO();
+  const totalDias = Math.max(1, diasEntre(m.fecha_inicio, m.fecha_fin));
+  const diasRestantes = Math.max(0, diasEntre(hoy, m.fecha_fin));
+  const transcurridos = Math.min(totalDias, Math.max(0, diasEntre(m.fecha_inicio, hoy)));
+  const esperado = meta * (transcurridos / totalDias);
+  const cumplida = ahorrado >= meta - 0.005;
+  const vencida = !cumplida && diasRestantes === 0;
+  const porDia = diasRestantes ? falta / diasRestantes : falta;
+  return {
+    ahorrado, meta, pct, falta, diasRestantes, cumplida, vencida,
+    atrasado: !cumplida && !vencida && transcurridos > 0 && ahorrado < esperado * 0.9,
+    esperado, porDia, porSemana: porDia * 7, porMes: porDia * 30
+  };
+}
+
+function renderMetas() {
+  const cont = document.getElementById('metas-list');
+  const contOk = document.getElementById('metas-cumplidas');
+  if (!cont || !contOk) return;
+  const activas = metasCache.filter(m => m.estado === 'Activa').map(m => ({ ...m, k: calcMeta(m) }));
+  const enCurso = activas.filter(m => !m.k.cumplida);
+  const cumplidas = activas.filter(m => m.k.cumplida);
+
+  const totalAhorrado = activas.reduce((a, m) => a + m.k.ahorrado, 0);
+  const resumen = document.getElementById('metas-resumen');
+  if (resumen) resumen.innerHTML = activas.length
+    ? `Ahorrado en metas: ${moneyH(totalAhorrado)} · ${enCurso.length} en curso · ${cumplidas.length} cumplida(s)`
+    : '';
+
+  cont.innerHTML = enCurso.length ? enCurso.map(m => {
+    const k = m.k;
+    const estado = k.vencida
+      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Fecha vencida</span>`
+      : k.atrasado
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Vas atrasado</span>`
+        : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">A tiempo</span>`;
+    const sugerido = Math.min(k.falta, Math.max(k.porMes, 0)).toFixed(2);
+    return `
+      <div class="fv-card p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-white truncate">${escapeHtml(m.nombre)} ${estado}</p>
+            <p class="text-[11px] text-slate-400">${formatFechaCorta(m.fecha_inicio)} → ${formatFechaCorta(m.fecha_fin)} · ${k.diasRestantes} día(s) restantes</p>
+          </div>
+          <button type="button" onclick="openMetaModal('${m.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+        </div>
+        <div class="flex items-end justify-between gap-2">
+          <div>
+            <p class="text-xl font-bold text-emerald-400">${moneyH(k.ahorrado)}</p>
+            <p class="text-[11px] text-slate-400">de ${moneyH(k.meta)} · falta ${moneyH(k.falta)}</p>
+          </div>
+          <p class="text-2xl font-bold text-white">${k.pct.toFixed(0)}%</p>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full ${k.atrasado || k.vencida ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${k.pct}%"></div></div>
+        ${k.atrasado ? `<p class="text-[11px] text-amber-300">A esta fecha deberías llevar ${moneyH(k.esperado)}.</p>` : ''}
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-lg bg-slate-800/60 py-2"><p class="text-[10px] text-slate-400">Por día</p><p class="text-xs font-semibold text-white">${moneyH(k.porDia)}</p></div>
+          <div class="rounded-lg bg-slate-800/60 py-2"><p class="text-[10px] text-slate-400">Por semana</p><p class="text-xs font-semibold text-white">${moneyH(k.porSemana)}</p></div>
+          <div class="rounded-lg bg-slate-800/60 py-2"><p class="text-[10px] text-slate-400">Por mes</p><p class="text-xs font-semibold text-white">${moneyH(k.porMes)}</p></div>
+        </div>
+        <button type="button" onclick="openTransferModal('${m.cuenta_id}', ${sugerido})" class="w-full py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30 hover:bg-emerald-500/25">+ Registrar aporte</button>
+      </div>`;
+  }).join('') : '<p class="text-xs text-slate-400 py-4 text-center col-span-full">No tienes metas en curso. Crea una con "+ Nueva meta".</p>';
+
+  contOk.innerHTML = cumplidas.length ? `
+    <h3 class="text-sm font-semibold text-white">Metas cumplidas 🎉</h3>
+    ${cumplidas.map(m => `
+      <div class="flex items-center justify-between gap-3 py-2">
+        <div class="min-w-0">
+          <p class="text-sm text-white truncate">${escapeHtml(m.nombre)}</p>
+          <p class="text-[11px] text-slate-400">Ahorraste ${moneyH(m.k.ahorrado)} de ${moneyH(m.k.meta)}</p>
+        </div>
+        <button type="button" onclick="openMetaModal('${m.id}')" class="text-[11px] text-emerald-400 hover:underline shrink-0">Gestionar</button>
+      </div>`).join('')}` : '';
+  contOk.classList.toggle('hidden', !cumplidas.length);
+}
+
+function openMetaModal(editId = '') {
+  document.getElementById('meta-form').reset();
+  document.getElementById('meta-edit-id').value = editId;
+  const m = editId ? metasCache.find(x => x.id === editId) : null;
+  document.getElementById('meta-modal-title').textContent = m ? 'Editar meta' : 'Nueva meta de ahorro';
+  document.getElementById('meta-inicial-wrap').classList.toggle('hidden', !!m);
+  document.getElementById('meta-cancelar-btn').classList.toggle('hidden', !m);
+  const hoy = getLocalTodayISO();
+  document.getElementById('meta-inicio').value = m?.fecha_inicio || hoy;
+  document.getElementById('meta-fin').value = m?.fecha_fin || '';
+  if (m) {
+    document.getElementById('meta-nombre').value = m.nombre;
+    document.getElementById('meta-monto').value = m.monto_meta;
+  }
+  openModal('meta-modal');
+}
+
+document.getElementById('meta-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('meta-edit-id').value;
+  const nombre = document.getElementById('meta-nombre').value.trim();
+  const monto_meta = parseFloat(document.getElementById('meta-monto').value);
+  const fecha_inicio = document.getElementById('meta-inicio').value;
+  const fecha_fin = document.getElementById('meta-fin').value;
+  if (fecha_fin <= fecha_inicio) {
+    showNotifyModal('La fecha final debe ser posterior a la de inicio.', 'Revisa las fechas', 'error');
+    return;
+  }
+
+  if (editId) {
+    const m = metasCache.find(x => x.id === editId);
+    const { error } = await sb.from('metas').update({ nombre, monto_meta, fecha_inicio, fecha_fin }).eq('id', editId);
+    if (!error && m?.cuenta_id) await sb.from('cuentas').update({ nombre: `Meta: ${nombre}` }).eq('id', m.cuenta_id);
+    if (error) { showNotifyModal('Error al guardar la meta: ' + error.message, 'Error', 'error'); return; }
+  } else {
+    const inicial = parseFloat(document.getElementById('meta-inicial').value) || 0;
+    const { data: cuenta, error: errC } = await sb.from('cuentas')
+      .insert([{ nombre: `Meta: ${nombre}`, tipo: 'Ahorro', color: '#10B981', saldo_inicial: inicial }])
+      .select().single();
+    if (errC) { showNotifyModal('Error al crear la cuenta de la meta: ' + errC.message, 'Error', 'error'); return; }
+    const { error } = await sb.from('metas').insert([{ nombre, monto_meta, fecha_inicio, fecha_fin, cuenta_id: cuenta.id }]);
+    if (error) {
+      await sb.from('cuentas').delete().eq('id', cuenta.id);
+      showNotifyModal('Error al crear la meta: ' + error.message, 'Error', 'error');
+      return;
+    }
+  }
+  closeModal('meta-modal');
+  loadCuentas().then(() => loadMetas());
+  showNotifyModal(editId ? 'Meta actualizada.' : 'Meta creada. Usa "Registrar aporte" para apartar dinero.', 'Listo');
+});
+
+function cancelarMeta() {
+  const id = document.getElementById('meta-edit-id').value;
+  const m = metasCache.find(x => x.id === id);
+  if (!m) return;
+  const saldo = cuentasEstado[m.cuenta_id]?.saldo || 0;
+  if (saldo > 0.005) {
+    showNotifyModal(`Esta meta tiene ${money(saldo)} ahorrados. Primero transfiérelos a otra cuenta con "Pagar tarjeta / Transferir" y luego elimínala.`, 'Mueve el dinero primero', 'error');
+    return;
+  }
+  showConfirmModal(`¿Eliminar la meta "${m.nombre}"? Su cuenta de ahorro se archivará.`, async () => {
+    const { error } = await sb.from('metas').update({ estado: 'Cancelada' }).eq('id', id);
+    if (error) { showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error'); return; }
+    if (m.cuenta_id) await sb.from('cuentas').update({ activa: false }).eq('id', m.cuenta_id);
+    closeModal('meta-modal');
+    loadCuentas().then(() => loadMetas());
+    showNotifyModal('Meta eliminada.', 'Listo');
+  }, 'Eliminar meta');
+}
+
+// --- Eliminar cuenta o tarjeta desde su ícono 🗑️ ---
+function eliminarCuenta(id) {
+  const c = cuentasCache.find(x => x.id === id);
+  if (!c) return;
+  const est = cuentasEstado[id] || {};
+  const n = est.movs || 0;
+  const msg = n === 0
+    ? `¿Eliminar "${c.nombre}"? No tiene movimientos registrados.`
+    : `"${c.nombre}" tiene ${n} movimiento(s). Para no perder tu historial, la cuenta se archivará: deja de aparecer en listas y totales, pero sus movimientos se conservan.`;
+  showConfirmModal(msg, async () => {
+    const { error } = n === 0
+      ? await sb.from('cuentas').delete().eq('id', id)
+      : await sb.from('cuentas').update({ activa: false }).eq('id', id);
+    if (error) { showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error'); return; }
+    loadCuentas();
+    showNotifyModal(n === 0 ? 'Cuenta eliminada.' : 'Cuenta archivada.', 'Listo');
+  }, n === 0 ? 'Eliminar cuenta' : 'Archivar cuenta');
+}
+
+// ============================================================================
+// MÓDULO: LO QUE ME DEBEN (PRÉSTAMOS A OTRAS PERSONAS, ABONOS Y "DAR POR PERDIDO")
+// Prestar y cobrar son transferencias: mueven el saldo de la cuenta, pero no
+// cuentan como egreso ni ingreso. Dar por perdido registra lo que falta como egreso.
+// ============================================================================
+let prestamosCache = [];
+let prestamosMovs = [];
+const PRESTAMO_CAT_SALIDA = 'Préstamo otorgado';
+const PRESTAMO_CAT_ABONO = 'Cobro de préstamo';
+const PRESTAMO_CAT_PERDIDA = 'Préstamo no cobrado';
+
+async function loadPrestamos() {
+  const [{ data, error }, { data: movs, error: movErr }] = await Promise.all([
+    sb.from('prestamos').select('*').order('fecha', { ascending: false }),
+    sb.from('transacciones').select('id, tipo, monto, fecha, categoria, nota, cuenta_id, cuenta_destino_id, prestamo_id').not('prestamo_id', 'is', null)
+  ]);
+  prestamosCache = error ? [] : (data || []); // sin tabla todavía (falta el script 06): la sección queda vacía
+  prestamosMovs = movErr ? [] : (movs || []);
+  renderPrestamos();
+}
+
+function getPrestamoPersona(id) {
+  return prestamosCache.find(p => p.id === id)?.persona || '';
+}
+
+function calcPrestamo(p) {
+  const movs = prestamosMovs.filter(t => t.prestamo_id === p.id);
+  const abonos = movs.filter(t => t.categoria === PRESTAMO_CAT_ABONO).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const cobrado = abonos.reduce((a, t) => a + (Number(t.monto) || 0), 0);
+  const monto = Number(p.monto) || 0;
+  const falta = Math.max(0, monto - cobrado);
+  const hoy = getLocalTodayISO();
+  const perdido = p.estado === 'Perdido';
+  const cobradoTodo = !perdido && falta <= 0.005;
+  return {
+    abonos, cobrado, monto, falta, perdido, cobradoTodo,
+    salida: movs.find(t => t.categoria === PRESTAMO_CAT_SALIDA),
+    pct: monto ? Math.min(100, (cobrado / monto) * 100) : 0,
+    vencido: !perdido && !cobradoTodo && !!p.fecha_limite && p.fecha_limite < hoy
+  };
+}
+
+function renderPrestamos() {
+  const cont = document.getElementById('prestamos-list');
+  const contCerrados = document.getElementById('prestamos-cerrados');
+  if (!cont || !contCerrados) return;
+  const todos = prestamosCache.map(p => ({ ...p, k: calcPrestamo(p) }));
+  const activos = todos.filter(p => !p.k.perdido && !p.k.cobradoTodo);
+  const cerrados = todos.filter(p => p.k.perdido || p.k.cobradoTodo);
+
+  const totalFalta = activos.reduce((a, p) => a + p.k.falta, 0);
+  const personas = new Set(activos.map(p => p.persona.trim().toLowerCase())).size;
+  const vencidos = activos.filter(p => p.k.vencido).length;
+  const resumen = document.getElementById('prestamos-resumen');
+  if (resumen) resumen.innerHTML = activos.length
+    ? `Te deben ${moneyH(totalFalta)} · ${personas} persona(s)${vencidos ? ` · <span class="text-rose-400">${vencidos} vencido(s)</span>` : ''}`
+    : '';
+
+  cont.innerHTML = activos.length ? activos.map(p => {
+    const k = p.k;
+    const estado = k.vencido
+      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Vencido</span>`
+      : p.fecha_limite
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300">Hasta ${formatFechaCorta(p.fecha_limite)}</span>`
+        : '';
+    const abonos = k.abonos.slice(0, 3).map(a => `
+      <div class="flex justify-between text-[11px] text-slate-400">
+        <span>${formatFechaCorta(a.fecha)} · ${escapeHtml(a.cuenta_destino_id ? getCuentaNombre(a.cuenta_destino_id) : 'sin cuenta')}</span>
+        <span class="fv-amount text-emerald-400">+ ${money(a.monto)}</span>
+      </div>`).join('');
+    return `
+      <div class="fv-card p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-white truncate">${escapeHtml(p.persona)} ${estado}</p>
+            <p class="text-[11px] text-slate-400 truncate">Prestado el ${formatFechaCorta(p.fecha)} · ${escapeHtml(p.cuenta_id ? getCuentaNombre(p.cuenta_id) : 'sin cuenta')}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}</p>
+          </div>
+          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+        </div>
+        <div class="flex items-end justify-between gap-2">
+          <div>
+            <p class="text-[11px] text-slate-400">Falta cobrar</p>
+            <p class="text-xl font-bold text-amber-400">${moneyH(k.falta)}</p>
+          </div>
+          <p class="text-[11px] text-slate-400 text-right">Cobrado ${moneyH(k.cobrado)}<br>de ${moneyH(k.monto)}</p>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${k.pct}%"></div></div>
+        ${abonos ? `<div class="space-y-1">${abonos}${k.abonos.length > 3 ? `<p class="text-[11px] text-slate-500">y ${k.abonos.length - 3} abono(s) más</p>` : ''}</div>` : ''}
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="openAbonoModal('${p.id}')" class="py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30 hover:bg-emerald-500/25">+ Registrar abono</button>
+          <button type="button" onclick="darPorPerdido('${p.id}')" class="py-2 rounded-lg bg-rose-500/10 text-rose-300 text-xs font-semibold border border-rose-500/30 hover:bg-rose-500/20">Dar por perdido</button>
+        </div>
+      </div>`;
+  }).join('') : '<p class="text-xs text-slate-400 py-4 text-center col-span-full">Nadie te debe dinero. Registra un préstamo con "+ Nuevo préstamo".</p>';
+
+  contCerrados.innerHTML = cerrados.length ? `
+    <h3 class="text-sm font-semibold text-white">Cerrados</h3>
+    ${cerrados.map(p => `
+      <div class="flex items-center justify-between gap-3 py-2">
+        <div class="min-w-0">
+          <p class="text-sm text-white truncate">${escapeHtml(p.persona)}
+            ${p.k.perdido
+              ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Perdido</span>'
+              : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Cobrado</span>'}</p>
+          <p class="text-[11px] text-slate-400">${p.k.perdido
+            ? `Cobraste ${moneyH(p.k.cobrado)} de ${moneyH(p.k.monto)} · perdido ${moneyH(p.monto_perdido)}`
+            : `Te devolvió ${moneyH(p.k.monto)} · prestado el ${formatFechaCorta(p.fecha)}`}</p>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          ${p.k.perdido ? `<button type="button" onclick="reabrirPrestamo('${p.id}')" class="text-[11px] text-emerald-400 hover:underline">Reabrir</button>` : ''}
+          <button type="button" onclick="eliminarPrestamo('${p.id}')" title="Eliminar" class="text-[11px] text-slate-400 hover:text-rose-300">🗑️</button>
+        </div>
+      </div>`).join('')}` : '';
+  contCerrados.classList.toggle('hidden', !cerrados.length);
+}
+
+function openPrestamoModal(editId = '') {
+  document.getElementById('prestamo-form').reset();
+  document.getElementById('prestamo-edit-id').value = editId;
+  const p = editId ? prestamosCache.find(x => x.id === editId) : null;
+  document.getElementById('prestamo-modal-title').textContent = p ? 'Editar préstamo' : 'Nuevo préstamo';
+  document.getElementById('prestamo-origen-wrap').classList.toggle('hidden', !!p);
+  document.getElementById('prestamo-eliminar-btn').classList.toggle('hidden', !p);
+  fillCuentaSelect('prestamo-cuenta', { allowNone: true });
+  document.getElementById('prestamo-fecha').value = p?.fecha || getLocalTodayISO();
+  if (p) {
+    document.getElementById('prestamo-persona').value = p.persona;
+    document.getElementById('prestamo-monto').value = p.monto;
+    document.getElementById('prestamo-limite').value = p.fecha_limite || '';
+    document.getElementById('prestamo-nota').value = p.nota || '';
+  }
+  openModal('prestamo-modal');
+}
+
+function prestamoTxBase(fecha) {
+  return {
+    tipo: 'Transferencia',
+    clasificacion: 'Transferencia',
+    detalle_items: '',
+    fecha,
+    mes_fiscal: fecha.slice(0, 7),
+    aplicar_presupuesto: false,
+    num_operacion: '',
+    voucher_url: '',
+    responsable: getActiveUserName(),
+    origen: 'Movimiento'
+  };
+}
+
+document.getElementById('prestamo-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById('prestamo-edit-id').value;
+  const persona = document.getElementById('prestamo-persona').value.trim();
+  const monto = parseFloat(document.getElementById('prestamo-monto').value);
+  const fecha_limite = document.getElementById('prestamo-limite').value || null;
+  const nota = document.getElementById('prestamo-nota').value.trim();
+
+  if (editId) {
+    const p = prestamosCache.find(x => x.id === editId);
+    const k = p ? calcPrestamo(p) : null;
+    if (k && monto < k.cobrado - 0.005) {
+      showNotifyModal(`Ya te abonaron ${money(k.cobrado)}: el monto no puede ser menor.`, 'Revisa el monto', 'error');
+      return;
+    }
+    if (k?.salida && monto > Number(k.salida.monto) + 0.005) {
+      const err = validarSaldo(k.salida.cuenta_id, monto - Number(k.salida.monto));
+      if (err) { showNotifyModal(err, 'Saldo insuficiente', 'error'); return; }
+    }
+    const { error } = await sb.from('prestamos').update({ persona, monto, fecha_limite, nota }).eq('id', editId);
+    if (error) { showNotifyModal('Error al guardar: ' + error.message, 'Error', 'error'); return; }
+    if (k?.salida) await sb.from('transacciones').update({ monto, nota: `Préstamo a ${persona}` }).eq('id', k.salida.id);
+  } else {
+    const cuentaId = document.getElementById('prestamo-cuenta').value;
+    const fecha = document.getElementById('prestamo-fecha').value;
+    if (cuentaId) {
+      const err = validarSaldo(cuentaId, monto);
+      if (err) { showNotifyModal(err, 'Saldo insuficiente', 'error'); return; }
+    }
+    const { data: p, error } = await sb.from('prestamos')
+      .insert([{ persona, monto, fecha, fecha_limite, nota, cuenta_id: cuentaId || null }])
+      .select().single();
+    if (error) { showNotifyModal('Error al registrar el préstamo: ' + error.message, 'Error', 'error'); return; }
+    if (cuentaId) {
+      const { error: errTx } = await sb.from('transacciones').insert([{
+        ...prestamoTxBase(fecha),
+        categoria: PRESTAMO_CAT_SALIDA,
+        monto,
+        medio_pago: getCuentaNombre(cuentaId),
+        cuenta_id: cuentaId,
+        cuenta_destino_id: null,
+        prestamo_id: p.id,
+        nota: `Préstamo a ${persona}`
+      }]);
+      if (errTx) {
+        await sb.from('prestamos').delete().eq('id', p.id);
+        showNotifyModal('Error al descontar de la cuenta: ' + errTx.message, 'Error', 'error');
+        return;
+      }
+    }
+  }
+  closeModal('prestamo-modal');
+  Promise.all([loadPrestamos(), loadMonthTransactions()]);
+  showNotifyModal(editId ? 'Préstamo actualizado.' : 'Préstamo registrado. No cuenta como gasto.', 'Listo');
+});
+
+function openAbonoModal(prestamoId) {
+  const p = prestamosCache.find(x => x.id === prestamoId);
+  if (!p) return;
+  const k = calcPrestamo(p);
+  document.getElementById('abono-form').reset();
+  document.getElementById('abono-prestamo-id').value = prestamoId;
+  document.getElementById('abono-titulo').textContent = `${p.persona} · falta ${money(k.falta)}`;
+  fillCuentaSelect('abono-cuenta', { allowNone: true });
+  if (p.cuenta_id && cuentasCache.some(c => c.id === p.cuenta_id && c.activa)) document.getElementById('abono-cuenta').value = p.cuenta_id;
+  document.getElementById('abono-monto').value = k.falta.toFixed(2);
+  document.getElementById('abono-monto').max = k.falta.toFixed(2);
+  document.getElementById('abono-fecha').value = getLocalTodayISO();
+  openModal('abono-modal');
+}
+
+document.getElementById('abono-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = prestamosCache.find(x => x.id === document.getElementById('abono-prestamo-id').value);
+  if (!p) return;
+  const k = calcPrestamo(p);
+  const monto = parseFloat(document.getElementById('abono-monto').value);
+  if (!(monto > 0) || monto > k.falta + 0.005) {
+    showNotifyModal(`El abono no puede ser mayor a lo que falta (${money(k.falta)}).`, 'Revisa el monto', 'error');
+    return;
+  }
+  const cuentaId = document.getElementById('abono-cuenta').value;
+  const fecha = document.getElementById('abono-fecha').value;
+  const extra = document.getElementById('abono-nota').value.trim();
+  const { error } = await sb.from('transacciones').insert([{
+    ...prestamoTxBase(fecha),
+    categoria: PRESTAMO_CAT_ABONO,
+    monto,
+    medio_pago: cuentaId ? getCuentaNombre(cuentaId) : 'Sin cuenta',
+    cuenta_id: null,
+    cuenta_destino_id: cuentaId || null,
+    prestamo_id: p.id,
+    nota: `Abono de ${p.persona}${extra ? ` · ${extra}` : ''}`
+  }]);
+  if (error) { showNotifyModal('Error al registrar el abono: ' + error.message, 'Error', 'error'); return; }
+  closeModal('abono-modal');
+  Promise.all([loadPrestamos(), loadMonthTransactions()]);
+  const completo = monto >= k.falta - 0.005;
+  showNotifyModal(completo ? `${p.persona} terminó de pagarte. 🎉` : `Abono registrado. Falta cobrar ${money(k.falta - monto)}.`, 'Listo');
+});
+
+function darPorPerdido(id) {
+  const p = prestamosCache.find(x => x.id === id);
+  if (!p) return;
+  const k = calcPrestamo(p);
+  showConfirmModal(
+    `¿Dar por perdido lo que falta de ${p.persona}? Se registrará ${money(k.falta)} como egreso de hoy ("${PRESTAMO_CAT_PERDIDA}"). El saldo de tus cuentas no cambia, porque ese dinero ya salió cuando prestaste. Podrás reabrirlo si te paga.`,
+    async () => {
+      const hoy = getLocalTodayISO();
+      const { error: errTx } = await sb.from('transacciones').insert([{
+        ...prestamoTxBase(hoy),
+        tipo: 'Egreso',
+        clasificacion: 'Pérdida',
+        categoria: PRESTAMO_CAT_PERDIDA,
+        monto: Number(k.falta.toFixed(2)),
+        medio_pago: 'Sin cuenta',
+        cuenta_id: null,
+        cuenta_destino_id: null,
+        prestamo_id: p.id,
+        nota: `Préstamo a ${p.persona}`
+      }]);
+      if (errTx) { showNotifyModal('Error al registrar la pérdida: ' + errTx.message, 'Error', 'error'); return; }
+      const { error } = await sb.from('prestamos').update({ estado: 'Perdido', monto_perdido: Number(k.falta.toFixed(2)), fecha_perdido: hoy }).eq('id', id);
+      if (error) { showNotifyModal('Error al actualizar el préstamo: ' + error.message, 'Error', 'error'); return; }
+      Promise.all([loadPrestamos(), loadMonthTransactions()]);
+      showNotifyModal('Préstamo dado por perdido. Lo que faltaba quedó como egreso de hoy.', 'Listo');
+    },
+    'Dar por perdido'
+  );
+}
+
+function reabrirPrestamo(id) {
+  const p = prestamosCache.find(x => x.id === id);
+  if (!p) return;
+  showConfirmModal(`¿Reabrir el préstamo de ${p.persona}? Se quitará el egreso de ${money(p.monto_perdido)} que se registró al darlo por perdido.`, async () => {
+    await sb.from('transacciones').delete().eq('prestamo_id', id).eq('categoria', PRESTAMO_CAT_PERDIDA);
+    const { error } = await sb.from('prestamos').update({ estado: 'Activo', monto_perdido: 0, fecha_perdido: null }).eq('id', id);
+    if (error) { showNotifyModal('Error al reabrir: ' + error.message, 'Error', 'error'); return; }
+    Promise.all([loadPrestamos(), loadMonthTransactions()]);
+    showNotifyModal('Préstamo reabierto.', 'Listo');
+  }, 'Reabrir');
+}
+
+function eliminarPrestamo(id = '') {
+  id = id || document.getElementById('prestamo-edit-id').value;
+  const p = prestamosCache.find(x => x.id === id);
+  if (!p) return;
+  const n = prestamosMovs.filter(t => t.prestamo_id === id).length;
+  const msg = n
+    ? `¿Eliminar el préstamo a ${p.persona}? También se borrarán sus ${n} movimiento(s) (préstamo, abonos o pérdida) y los saldos de tus cuentas volverán a como estaban.`
+    : `¿Eliminar el préstamo a ${p.persona}?`;
+  showConfirmModal(msg, async () => {
+    if (n) await sb.from('transacciones').delete().eq('prestamo_id', id);
+    const { error } = await sb.from('prestamos').delete().eq('id', id);
+    if (error) { showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error'); return; }
+    closeModal('prestamo-modal');
+    Promise.all([loadPrestamos(), loadMonthTransactions()]);
+    showNotifyModal('Préstamo eliminado.', 'Listo');
+  }, 'Eliminar préstamo');
+}
+
+// ============================================================================
+// MÓDULO: REGISTRO RÁPIDO POR TEXTO ("25 almuerzo yape")
+// Reglas + aprendizaje de tus movimientos anteriores. Todo en el navegador.
+// ============================================================================
+let historialMovs = [];       // lo llena loadCuentas() con todos tus movimientos
+const qeParsed = {};          // última interpretación por barra (res / mov)
+
+const QE_PALABRAS_INGRESO = ['ingreso', 'sueldo', 'salario', 'planilla', 'quincena', 'cobre', 'cobro', 'me pagaron', 'pagaron', 'bono', 'gratificacion', 'grati', 'honorarios', 'reembolso', 'devolucion', 'freelance', 'cachuelo',
+  // inglés y portugués
+  'income', 'salary', 'paycheck', 'payroll', 'got paid', 'bonus', 'refund', 'receita', 'renda', 'recebi', 'freela', 'decimo terceiro'];
+
+const QE_DICCIONARIO = {
+  Egreso: {
+    'Snacks / Café': ['coffee', 'snacks', 'cookies', 'soda', 'candy', 'ice cream', 'lanche', 'biscoito', 'refrigerante', 'doce', 'sorvete', 'cafe', 'snack', 'galleta', 'gaseosa', 'dulce', 'chocolate', 'helado', 'starbucks', 'agua mineral'],
+    'Antojos / Delivery menor': ['lunch', 'dinner', 'breakfast', 'food', 'burger', 'takeout', 'almoco', 'jantar', 'cafe da manha', 'ifood', 'hamburguer', 'lanchonete', 'almuerzo', 'cena', 'desayuno', 'lonche', 'delivery', 'rappi', 'pedidosya', 'pizza', 'hamburguesa', 'pollo', 'polleria', 'broaster', 'chifa', 'menu', 'comida', 'antojo', 'tacos', 'ceviche', 'kfc', 'bembos', 'mcdonalds'],
+    'Pasajes / Taxi corto': ['fare', 'fuel', 'toll', 'subway', 'passagem', 'onibus', 'pedagio', 'taxi', 'uber', 'didi', 'cabify', 'indrive', 'pasaje', 'bus', 'micro', 'combi', 'colectivo', 'metropolitano', 'corredor', 'peaje', 'gasolina', 'combustible', 'grifo'],
+    'Supermercado': ['groceries', 'grocery', 'supermarket', 'super', 'supermercado', 'plaza vea', 'plazavea', 'tottus', 'wong', 'metro', 'vivanda', 'makro', 'mass', 'spsa'],
+    'Mercado': ['market', 'vegetables', 'fruit', 'feira', 'hortifruti', 'mercado', 'verdura', 'verduras', 'fruta', 'frutas', 'feria'],
+    'Tienda / Bodega': ['store', 'shop', 'loja', 'mercadinho', 'bodega', 'tienda', 'tambo', 'oxxo', 'minimarket'],
+    'Carnicería / Frutería': ['butcher', 'meat', 'acougue', 'carniceria', 'carne', 'fruteria'],
+    'Servicios Básicos': ['electricity', 'water', 'power', 'utilities', 'energia', 'conta de luz', 'luz', 'agua', 'gas', 'sedapal', 'enel', 'luz del sur', 'calidda'],
+    'Internet / Telefonía': ['phone', 'mobile', 'telefone', 'celular', 'internet', 'movistar', 'claro', 'entel', 'bitel', 'recarga', 'plan celular', 'win'],
+    'Mantenimiento / Vivienda': ['rent', 'repair', 'aluguel', 'condominio', 'reforma', 'alquiler', 'renta', 'mantenimiento', 'gasfitero', 'ferreteria'],
+    'Educación': ['course', 'school', 'tuition', 'book', 'books', 'escola', 'faculdade', 'livro', 'curso', 'universidad', 'colegio', 'libro', 'libros', 'matricula', 'pension', 'udemy'],
+    'Salud / Emergencias': ['pharmacy', 'medicine', 'dentist', 'remedio', 'medico', 'farmacia', 'medicina', 'medicinas', 'doctor', 'clinica', 'inkafarma', 'mifarma', 'consulta', 'dentista', 'analisis'],
+    'Ropa / Calzado': ['clothes', 'shoes', 'sneakers', 'shirt', 'roupa', 'tenis', 'sapato', 'camisa', 'ropa', 'zapatillas', 'polo', 'pantalon', 'zapatos', 'casaca', 'saga', 'ripley', 'zara'],
+    'Viajes / Eventos': ['trip', 'flight', 'movies', 'concert', 'tickets', 'gift', 'viagem', 'voo', 'cinema', 'show', 'ingresso', 'presente', 'viaje', 'hotel', 'vuelo', 'pasajes aereos', 'cine', 'concierto', 'entrada', 'entradas', 'fiesta', 'regalo'],
+    'Equipamiento / Hogar': ['computer', 'fridge', 'furniture', 'notebook', 'computador', 'geladeira', 'moveis', 'tv', 'televisor', 'laptop', 'computadora', 'refrigeradora', 'mueble', 'muebles', 'lavadora', 'microondas', 'celular nuevo']
+  },
+  Ingreso: {
+    'Sueldo / Planilla': ['salary', 'paycheck', 'payroll', 'sueldo', 'salario', 'planilla', 'quincena'],
+    'Honorarios / Recibo': ['fees', 'invoice', 'honorarios', 'recibo'],
+    'Bono / Gratificación': ['bonus', 'decimo terceiro', 'bono', 'gratificacion', 'grati'],
+    'Freelance / Extra': ['side job', 'sale', 'freela', 'bico', 'venda', 'freelance', 'proyecto', 'extra', 'cachuelo', 'venta'],
+    'Reembolso / Otros': ['refund', 'reembolso', 'devolucion', 'prestamo devuelto']
+  }
+};
+
+function qeNorm(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+}
+
+function qeClasificacionDe(tipo, categoria) {
+  const cat = CATALOGO_MOVIMIENTOS[tipo] || {};
+  return Object.keys(cat).find(k => cat[k].includes(categoria)) || null;
+}
+
+function qeSumarDias(iso, n) {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  return toISO(d);
+}
+
+function parseQuickEntry(texto) {
+  const hoy = getLocalTodayISO();
+  const r = { tipo: 'Egreso', monto: null, fecha: hoy, cuentaId: null, cuotas: 1, clasificacion: null, categoria: null, nota: '', origenCategoria: '', origenCuenta: '' };
+  let tokens = texto.trim().split(/\s+/).filter(Boolean);
+  const usado = new Set();
+  const norm = tokens.map(qeNorm);
+
+  // Cuotas: "6 cuotas", "en 6 cuotas", "6c", "x6"
+  norm.forEach((t, i) => {
+    if (/^(cuota|cuotas|installment|installments|parcela|parcelas|vezes)$/.test(t) && /^\d{1,2}$/.test(norm[i - 1] || '')) {
+      r.cuotas = Number(norm[i - 1]); usado.add(i); usado.add(i - 1);
+      if (['en', 'in', 'em'].includes(norm[i - 2])) usado.add(i - 2);
+    } else if (/^\d{1,2}c$/.test(t) || /^x\d{1,2}$/.test(t)) {
+      r.cuotas = Number(t.replace(/\D/g, '')); usado.add(i);
+    }
+  });
+
+  // Fecha: hoy, ayer, anteayer, dd/mm o dd/mm/aaaa
+  norm.forEach((t, i) => {
+    if (usado.has(i)) return;
+    if (['hoy', 'today', 'hoje'].includes(t)) { r.fecha = hoy; usado.add(i); }
+    else if (['ayer', 'yesterday', 'ontem'].includes(t)) { r.fecha = qeSumarDias(hoy, -1); usado.add(i); }
+    else if (['anteayer', 'anteontem'].includes(t)) { r.fecha = qeSumarDias(hoy, -2); usado.add(i); }
+    else {
+      const m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+      if (m) {
+        let y = m[3] ? Number(m[3]) : Number(hoy.slice(0, 4));
+        if (y < 100) y += 2000;
+        const iso = `${y}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+        if (!isNaN(new Date(iso + 'T00:00:00'))) { r.fecha = iso; usado.add(i); }
+      }
+    }
+  });
+
+  // Monto: primer número (acepta s/25, 25.50, 25,50, 1,200, 1.200,50)
+  for (let i = 0; i < norm.length; i++) {
+    if (usado.has(i)) continue;
+    let t = norm[i].replace(/^(s\/\.?|us\$|r\$|\$|€|£|bs\.?)/, '');
+    if (t === '' && /^(s\/|us\$|r\$|\$|€|£|bs)/.test(norm[i])) { usado.add(i); continue; }
+    if (!/^\d[\d.,]*$/.test(t)) continue;
+    if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(t)) t = t.replace(/,/g, '');
+    else if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else t = t.replace(',', '.');
+    const v = parseFloat(t);
+    if (v > 0) { r.monto = Math.round(v * 100) / 100; usado.add(i); break; }
+  }
+  norm.forEach((t, i) => { if (['s/', 's/.', 'soles', 'us$', '$', 'r$', '€', '£', 'bs', 'dolares', 'dollars', 'reais', 'euros', 'pesos'].includes(t)) usado.add(i); });
+
+  // Tipo
+  const textoNorm = qeNorm(texto);
+  if (QE_PALABRAS_INGRESO.some(p => new RegExp(`(^|\\s)${p}(\\s|$)`).test(textoNorm))) r.tipo = 'Ingreso';
+  norm.forEach((t, i) => { if (['ingreso', 'egreso', 'gasto', 'expense', 'despesa'].includes(t)) { usado.add(i); if (t !== 'ingreso') r.tipo = 'Egreso'; } });
+
+  // Cuenta: nombre o banco de tus cuentas (prefiere la coincidencia más larga)
+  const candidatas = cuentasCache.filter(c => c.activa && c.tipo !== 'Ahorro');
+  const GENERICAS = new Set(['tarjeta', 'cuenta', 'debito', 'credito', 'ahorros', 'ahorro', 'meta', 'de', 'la', 'el', 'mi', 'banco', 'card', 'account', 'conta', 'cartao', 'bank']);
+  let mejor = null;
+  candidatas.forEach(c => {
+    const claves = [[qeNorm(c.nombre), 3], [qeNorm(c.banco), 1]];
+    qeNorm(c.nombre).split(/[\s/]+/).forEach(w => { if (w.length >= 2 && !GENERICAS.has(w)) claves.push([w, 2]); });
+    if (c.tipo === 'Efectivo') { claves.push(['efectivo', 2], ['cash', 2], ['dinheiro', 2]); }
+    claves.forEach(([k, prio]) => {
+      if (!k) return;
+      const partes = k.split(/\s+/);
+      for (let i = 0; i <= norm.length - partes.length; i++) {
+        if (!partes.every((p, j) => norm[i + j] === p && !usado.has(i + j))) continue;
+        const score = partes.length * 10 + prio;
+        if (!mejor || score > mejor.score) mejor = { id: c.id, idx: partes.map((_, j) => i + j), score };
+      }
+    });
+  });
+  if (mejor) { r.cuentaId = mejor.id; mejor.idx.forEach(i => usado.add(i)); r.origenCuenta = 'texto'; }
+  norm.forEach((t, i) => { if (['con', 'en', 'de', 'por', 'tarjeta', 'pague', 'pago', 'with', 'on', 'in', 'by', 'card', 'paid', 'com', 'no', 'na', 'em', 'cartao', 'paguei'].includes(t) && !usado.has(i)) usado.add(i); });
+
+  // Concepto = palabras restantes
+  const concepto = tokens.filter((_, i) => !usado.has(i)).join(' ');
+  const conceptoNorm = qeNorm(concepto);
+  r.nota = concepto ? concepto.charAt(0).toUpperCase() + concepto.slice(1) : '';
+
+  // 1) Aprende de tu historial: el movimiento más reciente con nota parecida
+  const palabras = conceptoNorm.split(/\s+/).filter(w => w.length >= 3);
+  if (palabras.length) {
+    const previo = [...historialMovs]
+      .filter(t => t.tipo === r.tipo && t.categoria && t.categoria !== 'General')
+      .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
+      .find(t => {
+        const nota = qeNorm(t.nota);
+        return palabras.some(w => new RegExp(`(^|\\s)${w}(\\s|$)`).test(nota));
+      });
+    if (previo) {
+      r.categoria = previo.categoria;
+      r.clasificacion = previo.clasificacion || qeClasificacionDe(r.tipo, previo.categoria);
+      r.origenCategoria = 'historial';
+      if (!r.cuentaId && previo.cuenta_id && candidatas.some(c => c.id === previo.cuenta_id)) {
+        r.cuentaId = previo.cuenta_id; r.origenCuenta = 'historial';
+      }
+    }
+  }
+
+  // 2) Diccionario de palabras clave
+  if (!r.categoria) {
+    const dic = QE_DICCIONARIO[r.tipo];
+    let hallado = null;
+    Object.entries(dic).forEach(([cat, claves]) => {
+      claves.forEach(k => {
+        if (new RegExp(`(^|\\s)${k}(\\s|$)`).test(textoNorm) && (!hallado || k.length > hallado.k.length)) hallado = { cat, k };
+      });
+    });
+    if (hallado) {
+      r.categoria = hallado.cat;
+      r.clasificacion = qeClasificacionDe(r.tipo, hallado.cat);
+      r.origenCategoria = 'palabra';
+    }
+  }
+
+  // 3) Valor por defecto
+  if (!r.categoria || !r.clasificacion) {
+    if (r.tipo === 'Ingreso') { r.clasificacion = 'Ingreso Variable'; r.categoria = 'Reembolso / Otros'; }
+    else if ((r.monto || 0) <= 30) { r.clasificacion = 'Gasto Hormiga'; r.categoria = 'Antojos / Delivery menor'; }
+    else { r.clasificacion = 'Abastecimiento / Compras'; r.categoria = 'Tienda / Bodega'; }
+    r.origenCategoria = 'sugerida';
+  }
+
+  // Cuenta por defecto: la que más usas
+  if (!r.cuentaId && candidatas.length) {
+    const uso = {};
+    historialMovs.forEach(t => { if (t.cuenta_id) uso[t.cuenta_id] = (uso[t.cuenta_id] || 0) + 1; });
+    const top = candidatas.slice().sort((a, b) => (uso[b.id] || 0) - (uso[a.id] || 0))[0];
+    r.cuentaId = top.id; r.origenCuenta = 'sugerida';
+  }
+  const cuenta = cuentasCache.find(c => c.id === r.cuentaId);
+  if (cuenta?.tipo !== 'Crédito' || r.tipo !== 'Egreso') r.cuotas = 1;
+  return r;
+}
+
+function qeFechaTexto(iso) {
+  const hoy = getLocalTodayISO();
+  if (iso === hoy) return 'hoy';
+  if (iso === qeSumarDias(hoy, -1)) return 'ayer';
+  return formatFechaCorta(iso);
+}
+
+function onQuickEntryInput(key) {
+  const input = document.getElementById(`qe-input-${key}`);
+  const prev = document.getElementById(`qe-preview-${key}`);
+  const texto = input.value.trim();
+  if (!texto) { prev.innerHTML = ''; qeParsed[key] = null; return; }
+  const r = parseQuickEntry(texto);
+  qeParsed[key] = r;
+  const chip = (txt, cls = 'bg-slate-800 text-slate-300') => `<span class="text-[11px] px-2 py-0.5 rounded-full ${cls}">${txt}</span>`;
+  const sug = ' <span class="opacity-60">(sugerida)</span>';
+  const cuenta = cuentasCache.find(c => c.id === r.cuentaId);
+  prev.innerHTML = `
+    <div class="flex flex-wrap items-center gap-1.5">
+      ${chip(r.tipo, r.tipo === 'Ingreso' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300')}
+      ${r.monto ? chip(`<span class="fv-amount">${money(r.monto)}</span>`, 'bg-slate-800 text-white font-semibold') : chip('Falta el monto', 'bg-amber-500/20 text-amber-300')}
+      ${chip(escapeHtml(r.categoria) + (r.origenCategoria === 'sugerida' ? sug : r.origenCategoria === 'historial' ? ' <span class="opacity-60">(como antes)</span>' : ''))}
+      ${chip(cuenta ? escapeHtml(cuenta.nombre) + (r.origenCuenta === 'sugerida' ? sug : '') : 'Sin cuenta')}
+      ${r.cuotas > 1 ? chip(`${r.cuotas} cuotas`, 'bg-blue-500/15 text-blue-300') : ''}
+      ${chip(qeFechaTexto(r.fecha))}
+      ${r.nota ? chip('“' + escapeHtml(r.nota) + '”', 'bg-transparent text-slate-400') : ''}
+    </div>`;
+}
+
+// Llena el formulario normal con lo interpretado. Así se usan las mismas validaciones.
+function qeLlenarFormulario(r) {
+  openNewMovementModal();
+  document.getElementById('tx-tipo').value = r.tipo;
+  onTxTipoChange();
+  if (r.clasificacion) { document.getElementById('tx-clasificacion').value = r.clasificacion; onTxClasificacionChange(); }
+  if (r.categoria) { document.getElementById('tx-categoria').value = r.categoria; onTxCategoriaChange(); }
+  document.getElementById('tx-fecha').value = r.fecha;
+  document.getElementById('tx-monto').value = r.monto ?? '';
+  document.getElementById('tx-medio-pago').value = r.cuentaId || '';
+  document.getElementById('tx-nota').value = r.nota;
+  onTxCuentaChange();
+  document.getElementById('tx-cuotas').value = r.cuotas || 1;
+  updateCuotasHint();
+}
+
+function quickEntrySave(key, editar = false) {
+  const input = document.getElementById(`qe-input-${key}`);
+  if (input.value.trim() && !qeParsed[key]) onQuickEntryInput(key);
+  const r = qeParsed[key];
+  if (!r) return;
+  qeLlenarFormulario(r);
+  if (editar || !r.monto) return; // queda abierto el formulario para completar
+  document.getElementById('tx-form').requestSubmit();
+}
+
+// Se limpia la barra cuando el movimiento se guardó (el formulario se cierra).
+function qeLimpiarSiGuardado() {
+  setTimeout(() => {
+    if (document.getElementById('tx-modal').classList.contains('hidden')) {
+      ['res', 'mov'].forEach(k => {
+        const i = document.getElementById(`qe-input-${k}`);
+        if (i && qeParsed[k]) { i.value = ''; qeParsed[k] = null; document.getElementById(`qe-preview-${k}`).innerHTML = ''; }
+      });
+    }
+  }, 1500);
+}
+
+['res', 'mov'].forEach(key => {
+  const input = document.getElementById(`qe-input-${key}`);
+  if (!input) return;
+  input.addEventListener('input', () => onQuickEntryInput(key));
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); quickEntrySave(key); qeLimpiarSiGuardado(); }
+  });
+});
+
+// ============================================================================
+// MÓDULO 4: BÓVEDA DE GARANTÍAS & EQUIPAMIENTO
+// ============================================================================
+async function loadGarantias() {
+  const { data, error } = await sb.from('garantias').select('*').order('fin_garantia', { ascending: true });
+  if (error) return;
+  garantiasCache = data || [];
+  const container = document.getElementById('garantias-bandeja');
+
+  if (!garantiasCache.length) {
+    container.innerHTML = '<p class="text-xs text-slate-400 col-span-full py-4 text-center">No hay equipos registrados en la bóveda.</p>';
+    return;
+  }
+
+  const hoy = new Date(`${getLocalTodayISO()}T00:00:00`);
+  container.innerHTML = garantiasCache.map(g => {
+    const fin = new Date(`${g.fin_garantia}T00:00:00`);
+    const dias = Math.ceil((fin - hoy) / (1000 * 60 * 60 * 24));
+    const badge = dias < 0
+      ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Vencida</span>'
+      : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">${dias} días restantes</span>`;
+
+    return `
+      <div class="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-2">
+        <div class="flex justify-between items-start gap-2">
+          <div>
+            <p class="text-sm font-semibold text-white">${g.equipo} <span class="text-xs font-normal text-slate-400">${g.modelo ? `(${g.modelo})` : ''}</span></p>
+            <p class="text-[11px] text-slate-400">Tienda: ${g.tienda || 'N/A'} • Compra: ${g.fecha_compra}</p>
+            <p class="text-[11px] text-slate-400">Fin garantía: <strong class="text-slate-200">${g.fin_garantia}</strong></p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${badge}
+            <button type="button" onclick="deleteGarantia('${g.id}')" title="Eliminar" class="text-slate-500 hover:text-rose-400 text-xs px-1">✕</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 pt-1 border-t border-slate-700/50 text-xs">
+          ${g.boleta_url
+            ? `<a href="${g.boleta_url}" target="_blank" class="text-emerald-400 hover:underline">📄 Ver Boleta</a>`
+            : '<span class="text-slate-500">Sin boleta</span>'}
+          ${g.garantia_url
+            ? `<a href="${g.garantia_url}" target="_blank" class="text-blue-400 hover:underline">🛡️ Ver Garantía</a>`
+            : '<span class="text-slate-500">Sin garantía adjunta</span>'}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+document.getElementById('warranty-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const equipo = document.getElementById('war-equipo').value.trim();
+  const modelo = document.getElementById('war-modelo').value.trim();
+  const tienda = document.getElementById('war-tienda').value.trim();
+  const fecha_compra = document.getElementById('war-compra').value;
+  const fin_garantia = document.getElementById('war-fin').value;
+
+  const [boleta_url, garantia_url] = await Promise.all([
+    uploadFileToStorage('war-boleta-file', 'boletas'),
+    uploadFileToStorage('war-garantia-file', 'garantias')
+  ]);
+
+  const { error } = await sb.from('garantias').insert([{
+    equipo, modelo, tienda, fecha_compra, fin_garantia, boleta_url, garantia_url
+  }]);
+
+  if (error) {
+    showNotifyModal('Error al guardar garantía: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  e.target.reset();
+  document.getElementById('war-boleta-label').textContent = 'Seleccionar boleta...';
+  document.getElementById('war-garantia-label').textContent = 'Seleccionar garantía...';
+  initDefaultDates();
+  closeModal('warranty-modal');
+  loadGarantias();
+  showNotifyModal('Se registró el equipo y su garantía correctamente.', 'Equipo Registrado');
+});
+
+function deleteGarantia(id) {
+  showConfirmModal('¿Deseas eliminar este equipo de la bóveda de garantías?', async () => {
+    const { error } = await sb.from('garantias').delete().eq('id', id);
+    if (error) {
+      showNotifyModal('Error al eliminar garantía: ' + error.message, 'Error', 'error');
+      return;
+    }
+    loadGarantias();
+    showNotifyModal('Se eliminó el registro de garantía correctamente.', 'Registro Eliminado');
+  });
+}
+
+// ============================================================================
+// MÓDULO 5: MANTENIMIENTO DE USUARIOS (SUPERADMIN) Y CAMBIO DE CONTRASEÑA
+// ============================================================================
+async function loadUsersList() {
+  const { data, error } = await sb.from('perfiles').select('*').order('created_at', { ascending: true });
+  if (error) return;
+  usersCache = data || [];
+
+  const container = document.getElementById('users-list');
+  if (container) {
+    container.innerHTML = usersCache.map(u => `
+      <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 gap-2">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-white truncate">${u.primer_nombre} ${u.apellido}</p>
+          <p class="text-[11px] text-slate-400 truncate">${u.email} • <span class="${u.rol === 'Superadmin' ? 'text-amber-400' : 'text-emerald-400'}">${u.rol}</span></p>
+        </div>
+        <button type="button" onclick="openEditUserModal('${u.id}')"
+          class="px-2.5 py-1 text-xs rounded-lg bg-slate-700 hover:bg-emerald-600/30 text-slate-200 hover:text-emerald-300 shrink-0">
+          Editar
+        </button>
+      </div>
+    `).join('');
+  }
+}
+
+document.getElementById('create-user-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const primer_nombre = document.getElementById('new-user-nombre').value.trim();
+  const apellido = document.getElementById('new-user-apellido').value.trim();
+  const email = document.getElementById('new-user-email').value.trim().toLowerCase();
+  const password = document.getElementById('new-user-pass').value;
+  const rol = document.getElementById('new-user-rol').value;
+
+  const tempClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+
+  const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({ email, password });
+  if (signUpError) {
+    showNotifyModal('Error al crear usuario: ' + signUpError.message, 'Error', 'error');
+    return;
+  }
+
+  const { error: profileError } = await sb.from('perfiles').insert([{
+    user_id: signUpData?.user?.id || null,
+    email,
+    primer_nombre,
+    apellido,
+    rol
+  }]);
+
+  if (profileError) {
+    showNotifyModal('Error al guardar perfil: ' + profileError.message, 'Error', 'error');
+    return;
+  }
+
+  e.target.reset();
+  loadUsersList();
+  showNotifyModal(`Usuario ${primer_nombre} ${apellido} creado correctamente.`, 'Usuario Creado');
+});
+
+function openEditUserModal(profileId) {
+  const user = usersCache.find(u => u.id === profileId);
+  if (!user) return;
+  document.getElementById('edit-user-profile-id').value = user.id;
+  document.getElementById('edit-user-auth-id').value = user.user_id || '';
+  document.getElementById('edit-user-email').value = user.email;
+  document.getElementById('edit-user-nombre').value = user.primer_nombre;
+  document.getElementById('edit-user-apellido').value = user.apellido;
+  document.getElementById('edit-user-rol').value = user.rol;
+  document.getElementById('edit-user-newpass').value = '';
+  openModal('edit-user-modal');
+}
+
+document.getElementById('edit-user-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const profileId = document.getElementById('edit-user-profile-id').value;
+  const targetUserId = document.getElementById('edit-user-auth-id').value;
+  const primer_nombre = document.getElementById('edit-user-nombre').value.trim();
+  const apellido = document.getElementById('edit-user-apellido').value.trim();
+  const rol = document.getElementById('edit-user-rol').value;
+  const newPass = document.getElementById('edit-user-newpass').value.trim();
+
+  const { error } = await sb.from('perfiles').update({ primer_nombre, apellido, rol }).eq('id', profileId);
+  if (error) {
+    showNotifyModal('Error al actualizar perfil: ' + error.message, 'Error', 'error');
+    return;
+  }
+
+  if (newPass) {
+    const { error: passErr } = await sb.rpc('admin_reset_user_password', {
+      target_user_id: targetUserId,
+      new_password: newPass
+    });
+    if (passErr) {
+      showNotifyModal('Perfil actualizado, pero falló el restablecimiento de clave: ' + passErr.message, 'Advertencia', 'error');
+      return;
+    }
+  }
+
+  closeModal('edit-user-modal');
+  loadUsersList();
+  showNotifyModal('Se editó el usuario correctamente.', 'Usuario Actualizado');
+});
+
+document.getElementById('change-pass-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p1 = document.getElementById('my-new-pass').value;
+  const p2 = document.getElementById('my-confirm-pass').value;
+  if (p1 !== p2) {
+    showNotifyModal('Las contraseñas no coinciden.', 'Validación', 'error');
+    return;
+  }
+  const { error } = await sb.auth.updateUser({ password: p1 });
+  if (error) {
+    showNotifyModal('Error al cambiar contraseña: ' + error.message, 'Error', 'error');
+    return;
+  }
+  e.target.reset();
+  closeModal('change-pass-modal');
+  showNotifyModal('Tu contraseña se ha actualizado correctamente.', 'Contraseña Actualizada');
+});
+
+// ============================================================================
+// AUDITORÍA DE CONECTIVIDAD Y FRECUENCIA DE USO
+// ============================================================================
+let currentAuditSessionId = null;
+let heartbeatInterval = null;
+
+async function startSessionTracking() {
+  if (!currentUserProfile || currentUserProfile.rol === 'Superadmin') return;
+
+  const { data, error } = await sb
+    .from('auditoria_sesiones')
+    .insert([{
+      user_id: currentUserProfile.user_id,
+      usuario_nombre: getActiveUserName(),
+      email: currentUserProfile.email
+    }])
+    .select('id, inicio_sesion')
+    .single();
+
+  if (error || !data) return;
+  currentAuditSessionId = data.id;
+  const startTime = new Date(data.inicio_sesion).getTime();
+
+  if (heartbeatInterval) clearInterval(heartbeatInterval);
+  heartbeatInterval = setInterval(async () => {
+    if (!currentAuditSessionId) return;
+    const now = new Date();
+    const elapsedSec = Math.max(1, Math.round((now.getTime() - startTime) / 1000));
+    await sb.from('auditoria_sesiones').update({
+      ultima_actividad: now.toISOString(),
+      duracion_segundos: elapsedSec
+    }).eq('id', currentAuditSessionId);
+  }, 30000);
+}
+
+function stopSessionTracking() {
+  if (heartbeatInterval) clearInterval(heartbeatInterval);
+  heartbeatInterval = null;
+  currentAuditSessionId = null;
+}
+
+function formatDuration(seconds) {
+  const s = Number(seconds) || 0;
+  if (s < 60) return `${s} seg`;
+  const mins = Math.floor(s / 60);
+  if (mins < 60) return `${mins} min ${s % 60}s`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ${mins % 60}m`;
+}
+
+async function loadAuditMetrics() {
+  const { data, error } = await sb
+    .from('auditoria_sesiones')
+    .select('*')
+    .order('inicio_sesion', { ascending: false })
+    .limit(100);
+
+  if (error) return;
+  const logs = data || [];
+
+  const porUsuario = {};
+  logs.forEach(l => {
+    if (!porUsuario[l.email]) {
+      porUsuario[l.email] = {
+        nombre: l.usuario_nombre,
+        email: l.email,
+        ingresos: 0,
+        segundosTotales: 0,
+        ultimoAcceso: l.inicio_sesion
+      };
+    }
+    porUsuario[l.email].ingresos += 1;
+    porUsuario[l.email].segundosTotales += Number(l.duracion_segundos) || 0;
+  });
+
+  const resumenArr = Object.values(porUsuario).sort((a, b) => b.ingresos - a.ingresos);
+  const cardsEl = document.getElementById('audit-summary-cards');
+  if (cardsEl) {
+    cardsEl.innerHTML = resumenArr.length
+      ? resumenArr.map((u, idx) => `
+          <div class="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-1">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold text-white">${u.nombre}</p>
+              ${idx === 0 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Mayor uso</span>' : ''}
+            </div>
+            <p class="text-[11px] text-slate-400">${u.email}</p>
+            <div class="pt-1.5 flex justify-between text-xs border-t border-slate-700/50">
+              <span class="text-slate-300">Ingresos: <strong class="text-emerald-400">${u.ingresos}</strong></span>
+              <span class="text-slate-300">Tiempo: <strong class="text-blue-400">${formatDuration(u.segundosTotales)}</strong></span>
+            </div>
+          </div>
+        `).join('')
+      : '<p class="text-xs text-slate-400 col-span-full">Aún no hay sesiones registradas de usuarios operativos.</p>';
+  }
+
+  const tbody = document.getElementById('audit-logs-tbody');
+  if (tbody) {
+    tbody.innerHTML = logs.slice(0, 20).map(l => {
+      const ini = new Date(l.inicio_sesion).toLocaleString(FV_LOCALE, { dateStyle: 'short', timeStyle: 'short' });
+      const ult = new Date(l.ultima_actividad).toLocaleTimeString(FV_LOCALE, { timeStyle: 'short' });
+      return `
+        <tr>
+          <td class="py-2 pr-3 font-medium text-white">${l.usuario_nombre}</td>
+          <td class="py-2 pr-3 text-slate-300">${ini}</td>
+          <td class="py-2 pr-3 text-slate-400">${ult}</td>
+          <td class="py-2 text-right font-medium text-emerald-400">${formatDuration(l.duracion_segundos)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+// ============================================================================
+// MÓDULO: MÉTRICAS RÁPIDAS, PRÓXIMOS PAGOS, TEMA CLARO/OSCURO Y MODO DISCRETO
+// ============================================================================
+let prevMonthTotals = { ingresos: 0, egresos: 0, ym: '' };
+let chartCuentasInstance = null;
+let chartDiasInstance = null;
+
+const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function moneyH(n) {
+  return `<span class="fv-amount">${money(n)}</span>`;
+}
+
+function prevYM(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+async function loadPrevMonthTotals(mes) {
+  const ym = prevYM(mes);
+  const { data } = await sb.from('transacciones').select('tipo, monto').eq('mes_fiscal', ym);
+  prevMonthTotals = (data || []).reduce((acc, tx) => {
+    const m = Number(tx.monto) || 0;
+    if (tx.tipo === 'Ingreso') acc.ingresos += m;
+    if (tx.tipo === 'Egreso') acc.egresos += m;
+    return acc;
+  }, { ingresos: 0, egresos: 0, ym });
+}
+
+// Para egresos, subir es malo (rojo); para ingresos, subir es bueno (verde).
+function comparacionHtml(actual, anterior, subirEsBueno) {
+  const idxMes = Number(prevMonthTotals.ym.slice(5, 7)) - 1;
+  const nombreMes = idxMes >= 0 ? new Date(2000, idxMes, 1).toLocaleDateString(FV_LOCALE, { month: 'long' }) : t('mes anterior');
+  if (!anterior) return `<span class="text-slate-500">Sin datos de ${nombreMes}</span>`;
+  const cambio = ((actual - anterior) / anterior) * 100;
+  if (Math.abs(cambio) < 0.5) return `<span class="text-slate-400">= igual que ${nombreMes}</span>`;
+  const sube = cambio > 0;
+  const bueno = sube === subirEsBueno;
+  return `<span class="${bueno ? 'text-emerald-400' : 'text-rose-400'}">${sube ? '▲' : '▼'} ${Math.abs(cambio).toFixed(0)}%</span>
+    <span class="text-slate-400">vs ${nombreMes} (<span class="fv-amount">${money(anterior)}</span>)</span>`;
+}
+
+function renderMetricas() {
+  const mes = document.getElementById('month-selector').value;
+  const egresosTx = monthTransactions.filter(t => t.tipo === 'Egreso');
+  const ingresos = monthTransactions.filter(t => t.tipo === 'Ingreso').reduce((a, t) => a + (Number(t.monto) || 0), 0);
+  const egresos = egresosTx.reduce((a, t) => a + (Number(t.monto) || 0), 0);
+
+  const cmpIng = document.getElementById('kpi-ingresos-cmp');
+  const cmpEgr = document.getElementById('kpi-egresos-cmp');
+  if (cmpIng) cmpIng.innerHTML = comparacionHtml(ingresos, prevMonthTotals.ingresos, true);
+  if (cmpEgr) cmpEgr.innerHTML = comparacionHtml(egresos, prevMonthTotals.egresos, false);
+
+  // Ritmo de gasto
+  const hoyISO = getLocalTodayISO();
+  const esMesActual = mes === hoyISO.slice(0, 7);
+  const [y, m] = mes.split('-').map(Number);
+  const diasDelMes = new Date(y, m, 0).getDate();
+  const diasTranscurridos = esMesActual ? Number(hoyISO.slice(8, 10)) : diasDelMes;
+
+  const hoy = new Date(hoyISO + 'T00:00:00');
+  const lunes = new Date(hoy);
+  lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7));
+  const lunesISO = toISO(lunes);
+
+  const gastoHoy = egresosTx.filter(t => t.fecha === hoyISO).reduce((a, t) => a + Number(t.monto), 0);
+  const gastoSemana = egresosTx.filter(t => t.fecha >= lunesISO && t.fecha <= hoyISO).reduce((a, t) => a + Number(t.monto), 0);
+  const promDiario = diasTranscurridos ? egresos / diasTranscurridos : 0;
+
+  const setTxt = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  setTxt('ritmo-hoy', esMesActual ? moneyH(gastoHoy) : '—');
+  setTxt('ritmo-semana', esMesActual ? moneyH(gastoSemana) : '—');
+  setTxt('ritmo-semana-sub', esMesActual ? `Desde el lunes ${lunes.getDate()}` : 'Solo en el mes actual');
+  setTxt('ritmo-diario', moneyH(promDiario));
+  setTxt('ritmo-diario-sub', `${diasTranscurridos} día(s) ${esMesActual ? 'transcurridos' : 'del mes'}`);
+  setTxt('ritmo-semanal', moneyH(promDiario * 7));
+  setTxt('ritmo-semanal-sub', esMesActual && promDiario
+    ? `A este ritmo cierras el mes en ${money(promDiario * diasDelMes)}`
+    : 'Promedio diario × 7');
+
+  renderMetricasCharts(egresosTx, diasDelMes, mes);
+}
+
+function chartTextColor() {
+  return document.documentElement.classList.contains('light') ? '#334155' : '#CBD5E1';
+}
+function chartTickColor() {
+  return document.documentElement.classList.contains('light') ? '#5B6B80' : '#94A3B8';
+}
+function chartGridColor() {
+  return document.documentElement.classList.contains('light') ? 'rgba(71,85,105,0.12)' : 'rgba(148,163,184,0.1)';
+}
+
+function renderMetricasCharts(egresosTx, diasDelMes, mes) {
+  if (typeof Chart === 'undefined') return;
+  const porCuenta = {};
+  const colores = {};
+  egresosTx.forEach(t => {
+    const nombre = t.cuenta_id ? getCuentaNombre(t.cuenta_id) : (t.medio_pago || 'Sin cuenta');
+    porCuenta[nombre] = (porCuenta[nombre] || 0) + Number(t.monto);
+    const c = cuentasCache.find(x => x.id === t.cuenta_id);
+    if (c?.color) colores[nombre] = c.color;
+  });
+  const paleta = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#14B8A6', '#EC4899', '#64748B'];
+  const labels = Object.keys(porCuenta);
+
+  if (chartCuentasInstance) chartCuentasInstance.destroy();
+  const ctxC = document.getElementById('chart-cuentas')?.getContext('2d');
+  if (ctxC) {
+    chartCuentasInstance = new Chart(ctxC, {
+      type: 'doughnut',
+      data: { labels: labels.map(l => t(l)), datasets: [{ data: labels.map(l => porCuenta[l]), backgroundColor: labels.map((l, i) => colores[l] || paleta[i % paleta.length]), borderWidth: 0 }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: chartTextColor(), font: { size: 10 } } } } }
+    });
+  }
+
+  const porDia = Array.from({ length: diasDelMes }, () => 0);
+  egresosTx.forEach(t => {
+    if ((t.fecha || '').slice(0, 7) !== mes) return;
+    const d = Number(t.fecha.slice(8, 10));
+    if (d >= 1 && d <= diasDelMes) porDia[d - 1] += Number(t.monto);
+  });
+  const hoyISO = getLocalTodayISO();
+  if (chartDiasInstance) chartDiasInstance.destroy();
+  const ctxD = document.getElementById('chart-dias')?.getContext('2d');
+  if (ctxD) {
+    chartDiasInstance = new Chart(ctxD, {
+      type: 'bar',
+      data: {
+        labels: porDia.map((_, i) => String(i + 1)),
+        datasets: [{
+          label: t('Gasto (S/)'),
+          data: porDia,
+          backgroundColor: porDia.map((_, i) => `${mes}-${String(i + 1).padStart(2, '0')}` === hoyISO ? '#10B981' : '#60A5FA'),
+          borderRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { ticks: { color: chartTickColor(), font: { size: 9 }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
+          y: { ticks: { color: chartTickColor() }, grid: { color: chartGridColor() } }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+}
+
+// --- Próximos pagos (30 días desde hoy, sin importar el mes elegido) ---
+async function renderProximosPagos() {
+  const cont = document.getElementById('proximos-pagos-list');
+  if (!cont) return;
+  const hoyISO = getLocalTodayISO();
+  const hoy = new Date(hoyISO + 'T00:00:00');
+  const limite = new Date(hoy); limite.setDate(hoy.getDate() + 30);
+  const limiteISO = toISO(limite);
+  const ymActual = hoyISO.slice(0, 7);
+  const ymSiguiente = toISO(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1)).slice(0, 7);
+
+  // Recurrentes ya pagados este mes y el siguiente
+  const { data: pagados } = await sb.from('transacciones')
+    .select('recurrente_id, mes_fiscal')
+    .not('recurrente_id', 'is', null)
+    .gte('mes_fiscal', ymActual);
+  const pagadoSet = new Set((pagados || []).map(p => `${p.recurrente_id}|${p.mes_fiscal}`));
+
+  const items = [];
+  recurrentesCache.filter(r => r.tipo !== 'Ingreso').forEach(r => {
+    [ymActual, ymSiguiente].forEach(ym => {
+      const inicio = (r.fecha_vencimiento || '').slice(0, 7);
+      if (inicio && ym < inicio) return;
+      const fecha = projectDateToMonth(r.fecha_vencimiento, ym);
+      if (!fecha || fecha > limiteISO || pagadoSet.has(`${r.id}|${ym}`)) return;
+      if (ym !== ymActual && fecha < hoyISO) return;
+      items.push({ fecha, nombre: r.nombre, tipo: 'Recurrente', monto: Number(r.monto_estimado) || 0 });
+    });
+  });
+  deudasCache.filter(d => d.estado !== 'Pagada' && d.fecha_vencimiento && d.fecha_vencimiento <= limiteISO).forEach(d => {
+    items.push({ fecha: d.fecha_vencimiento, nombre: d.nombre, tipo: 'Cuota', monto: Number(d.monto_mensual) || 0 });
+  });
+  cuentasCache.filter(c => c.activa && c.tipo === 'Crédito').forEach(c => {
+    const est = cuentasEstado[c.id];
+    if (est?.ciclo?.pago && est.porPagar > 0 && est.ciclo.pago <= limiteISO) {
+      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: est.porPagar });
+    }
+  });
+
+  items.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const total = items.reduce((a, i) => a + i.monto, 0);
+  const totalEl = document.getElementById('proximos-pagos-total');
+  if (totalEl) totalEl.innerHTML = items.length ? `30 días: ${moneyH(total)}` : '';
+
+  const badge = { Recurrente: 'bg-blue-500/20 text-blue-300', Cuota: 'bg-amber-500/20 text-amber-300', Tarjeta: 'bg-violet-500/20 text-violet-300' };
+  cont.innerHTML = items.length ? items.slice(0, 8).map(i => {
+    const dias = diasHasta(i.fecha);
+    const cuando = dias < 0 ? `<span class="text-rose-400">Vencido</span>` : dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : formatFechaCorta(i.fecha);
+    return `
+      <div class="flex items-center justify-between gap-3 py-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="text-[11px] text-slate-400 w-14 shrink-0">${cuando}</span>
+          <span class="text-sm text-white truncate">${escapeHtml(i.nombre)}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded-full ${badge[i.tipo]} shrink-0">${i.tipo}</span>
+        </div>
+        <span class="text-sm font-semibold text-white shrink-0">${moneyH(i.monto)}</span>
+      </div>`;
+  }).join('') + (items.length > 8 ? `<p class="text-[11px] text-slate-400 pt-1">y ${items.length - 8} más</p>` : '')
+    : '<p class="text-xs text-slate-400 py-3 text-center">No tienes pagos en los próximos 30 días.</p>';
+}
+
+// --- Tema claro / oscuro ---
+function applyTheme(theme) {
+  const root = document.documentElement;
+  root.classList.toggle('light', theme === 'light');
+  root.classList.toggle('dark', theme !== 'light');
+  const btn = document.getElementById('theme-toggle-btn');
+  if (btn) {
+    btn.textContent = theme === 'light' ? '🌙' : '☀️';
+    btn.title = theme === 'light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro';
+  }
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F4F7FB' : '#0F172A');
+}
+
+// Preferencia: 'light', 'dark' o 'auto' (sin guardar = sigue al sistema del celular o navegador).
+function getThemePref() {
+  const p = localStorage.getItem('fv-theme');
+  return p === 'light' || p === 'dark' ? p : 'auto';
+}
+
+const fvMediaOscuro = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+function temaEfectivo() {
+  const p = getThemePref();
+  if (p !== 'auto') return p;
+  return fvMediaOscuro && fvMediaOscuro.matches ? 'dark' : 'light';
+}
+
+function aplicarTemaYRedibujar() {
+  applyTheme(temaEfectivo());
+  const sel = document.getElementById('pref-tema');
+  if (sel) sel.value = getThemePref();
+  // Los gráficos guardan sus colores al dibujarse: se redibujan con el nuevo tema.
+  if (document.getElementById('app-screen') && !document.getElementById('app-screen').classList.contains('hidden')) {
+    renderResumenCharts();
+    renderMetricas();
+  }
+}
+
+function setThemePref(pref) {
+  if (pref === 'light' || pref === 'dark') localStorage.setItem('fv-theme', pref);
+  else localStorage.removeItem('fv-theme');
+  aplicarTemaYRedibujar();
+}
+
+// El botón 🌙/☀️ fija el tema contrario al actual (deja de seguir al sistema).
+function toggleTheme() {
+  setThemePref(document.documentElement.classList.contains('light') ? 'dark' : 'light');
+}
+
+// Si el sistema cambia (p. ej. el celular pasa a modo oscuro de noche) y el tema es automático, se aplica al instante.
+fvMediaOscuro?.addEventListener?.('change', () => {
+  if (getThemePref() === 'auto') aplicarTemaYRedibujar();
+});
+
+// --- Modo discreto: ocultar montos ---
+function applyHideAmounts(hide) {
+  document.documentElement.classList.toggle('fv-hide-amounts', hide);
+  const btn = document.getElementById('hide-amounts-btn');
+  if (btn) {
+    btn.textContent = hide ? '🙈' : '👁';
+    btn.title = hide ? 'Mostrar montos' : 'Ocultar montos';
+  }
+}
+
+function toggleHideAmounts() {
+  const hide = !document.documentElement.classList.contains('fv-hide-amounts');
+  localStorage.setItem('fv-hide-amounts', hide ? '1' : '0');
+  applyHideAmounts(hide);
+}
+
+applyTheme(temaEfectivo());
+if (document.getElementById('pref-tema')) document.getElementById('pref-tema').value = getThemePref();
+applyHideAmounts(localStorage.getItem('fv-hide-amounts') === '1');

@@ -1,0 +1,276 @@
+body {
+  font-family: 'Poppins', sans-serif;
+}
+
+.fv-card {
+  background: rgba(30, 41, 59, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(51, 65, 85, 0.65);
+  border-radius: 1rem;
+}
+
+.fv-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #94A3B8;
+  margin-bottom: 0.3rem;
+}
+
+.fv-input {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  color: #F8FAFC;
+  font-size: 0.82rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.65rem;
+  transition: border-color 0.2s;
+}
+
+.fv-input:focus {
+  outline: none;
+  border-color: #10B981;
+}
+
+.fv-input-sm {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  color: #F8FAFC;
+  font-size: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.55rem;
+}
+
+.fv-input-sm:focus {
+  outline: none;
+  border-color: #10B981;
+}
+
+.fv-btn-primary {
+  background: #10B981;
+  color: #064E3B;
+  font-weight: 600;
+  font-size: 0.8rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.65rem;
+  transition: background 0.2s;
+}
+
+.fv-btn-primary:hover {
+  background: #34D399;
+}
+
+.fv-btn-secondary {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  color: #E2E8F0;
+  font-weight: 500;
+  font-size: 0.8rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.65rem;
+  transition: background 0.2s;
+}
+
+.fv-btn-secondary:hover {
+  background: rgba(51, 65, 85, 0.9);
+}
+
+.nav-item {
+  color: #94A3B8;
+}
+
+.nav-item:hover {
+  background: rgba(30, 41, 59, 0.7);
+  color: #F8FAFC;
+}
+
+.nav-item.active {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60A5FA;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+.fv-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.fv-modal.hidden {
+  display: none;
+}
+
+.fv-modal-box {
+  width: 100%;
+  max-width: 30rem;
+  background: #0F172A;
+  border: 1px solid #1E293B;
+  border-radius: 1.1rem;
+  padding: 1.25rem;
+}
+
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+/* ==========================================================================
+   TEMA CLARO (por defecto) · fondo claro y tarjetas celestes
+   El tema oscuro es el diseño original: html.dark. El claro: html.light.
+   ========================================================================== */
+html.light {
+  --fv-card-end: rgba(255, 255, 255, 0.85);
+  color-scheme: light;
+}
+html.dark {
+  --fv-card-end: rgba(15, 23, 42, 0.6);
+  color-scheme: dark;
+}
+
+html.light body { background: #F4F7FB !important; color: #1E293B !important; }
+
+/* Tarjetas celestes */
+html.light .fv-card {
+  background: #E6F0FC;
+  border-color: #C9DCF5;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Barras superiores, menú y modales en blanco */
+html.light header,
+html.light #app-sidebar { background: #FFFFFF !important; border-color: #DCE6F2 !important; }
+html.light .fv-modal { background: rgba(15, 23, 42, 0.35); }
+html.light .fv-modal-box { background: #FFFFFF; border-color: #DCE6F2; }
+
+/* Formularios */
+html.light .fv-input,
+html.light .fv-input-sm { background: #FFFFFF; border-color: #C9D6E6; color: #0F172A; }
+html.light .fv-label { color: #475569; }
+html.light .fv-btn-secondary { background: #FFFFFF; border-color: #C9D6E6; color: #1E293B; }
+html.light .fv-btn-secondary:hover { background: #EEF4FB; }
+html.light .fv-btn-primary { color: #FFFFFF; background: #10B981; }
+html.light .fv-btn-primary:hover { background: #059669; }
+
+/* Menú lateral */
+html.light .nav-item { color: #475569; }
+html.light .nav-item:hover { background: #EEF4FB; color: #0F172A; }
+html.light .nav-item.active { background: #DBEAFE; color: #1D4ED8; border-color: #BFD7FB; }
+
+/* Textos */
+html.light .text-white { color: #0F172A; }
+html.light .text-slate-100,
+html.light .text-slate-200 { color: #1E293B; }
+html.light .text-slate-300 { color: #334155; }
+html.light .text-slate-400 { color: #5B6B80; }
+html.light .text-slate-500 { color: #64748B; }
+html.light .hover\:text-white:hover,
+html.light .hover\:text-slate-200:hover,
+html.light .hover\:text-slate-300:hover { color: #0F172A; }
+/* Botones de color mantienen texto blanco */
+html.light [class*="bg-rose-6"].text-white,
+html.light [class*="bg-emerald-6"].text-white,
+html.light [class*="bg-blue-6"].text-white { color: #FFFFFF; }
+
+/* Acentos con más contraste sobre fondo claro */
+html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857; }
+html.light .text-rose-300, html.light .text-rose-400 { color: #BE123C; }
+html.light .text-amber-300, html.light .text-amber-400 { color: #B45309; }
+html.light .text-violet-300 { color: #6D28D9; }
+html.light .text-blue-300 { color: #1D4ED8; }
+
+/* Fondos y bordes oscuros pasan a tonos claros */
+html.light .bg-slate-700 { background-color: #DCE6F2; }
+html.light .bg-slate-800,
+html.light .bg-slate-800\/60,
+html.light .bg-slate-800\/80,
+html.light .bg-slate-800\/90 { background-color: #FFFFFF; }
+html.light .bg-slate-900,
+html.light .bg-slate-900\/40,
+html.light .bg-slate-900\/60 { background-color: #F8FBFF; }
+html.light .bg-slate-950\/70 { background-color: rgba(15, 23, 42, 0.35); }
+html.light .hover\:bg-slate-700:hover { background-color: #E2ECF8; }
+html.light .border-slate-600,
+html.light .border-slate-700,
+html.light .border-slate-700\/50,
+html.light .border-slate-700\/60,
+html.light .border-slate-700\/70,
+html.light .border-slate-800,
+html.light .border-slate-800\/80 { border-color: #D3E0F0; }
+html.light table thead,
+html.light .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]),
+html.light .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) { border-color: #D3E0F0; }
+
+/* Barra de progreso vacía */
+html.light .fv-track { background-color: #D3E0F0; }
+
+/* Modo discreto: oculta montos */
+html.fv-hide-amounts .fv-amount {
+  filter: blur(7px);
+  user-select: none;
+}
+
+/* Barra de menú lateral en azul claro (modo claro) para separarla del contenido */
+html.light #app-sidebar { background: #D3E3F8 !important; border-color: #B9D0EF !important; }
+html.light #app-sidebar .nav-item { color: #334155; }
+html.light #app-sidebar .nav-item:hover { background: #E4EEFB; color: #0F172A; }
+html.light #app-sidebar .nav-item.active { background: #F5F9FF; color: #1D4ED8; border-color: #9DBDEB; }
+html.light #app-sidebar > div:last-child { background: #C8DBF4 !important; border-color: #B9D0EF !important; }
+
+/* Logo FV: letras azules en el mismo recuadro que el módulo seleccionado */
+.fv-logo { background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(96, 165, 250, 0.35); color: #60A5FA; }
+html.light .fv-logo { background: #F5F9FF; border-color: #9DBDEB; color: #1D4ED8; }
+
+/* Menú del usuario */
+html.light #user-menu .text-slate-200 { color: #1E293B; }
+html.light #user-menu .hover\:bg-slate-800:hover { background: #D3E3F8; }
+
+/* ==========================================================================
+   Pantallas pequeñas (celular)
+   ========================================================================== */
+/* Las ventanas emergentes se pueden desplazar si no caben en la pantalla */
+.fv-modal { align-items: flex-start; overflow-y: auto; }
+.fv-modal-box { margin: auto 0; max-height: none; }
+
+@media (max-width: 639px) {
+  /* 16px evita que el celular haga zoom al escribir en un campo */
+  .fv-input, .fv-input-sm { font-size: 16px; }
+  .fv-modal { padding: 0.75rem; }
+  .fv-modal-box { padding: 1rem; }
+  /* Montos grandes un poco más chicos para que no se corten */
+  .text-2xl { font-size: 1.35rem; line-height: 1.8rem; }
+}
+
+/* Nombre del usuario en cápsula azul (igual que el módulo seleccionado) */
+.fv-user-pill { background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(96, 165, 250, 0.35); color: #60A5FA; }
+button.fv-user-pill:hover { background: rgba(59, 130, 246, 0.25); }
+html.light .fv-user-pill { background: #F5F9FF; border-color: #9DBDEB; color: #1D4ED8; }
+html.light button.fv-user-pill:hover { background: #E4EEFB; }
+
+/* Login con el mismo estilo azul */
+.fv-btn-blue {
+  background: #2563EB;
+  color: #FFFFFF;
+  font-weight: 600;
+  font-size: 0.8rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.65rem;
+  transition: background 0.2s;
+}
+.fv-btn-blue:hover { background: #1D4ED8; }
+html.dark .fv-btn-blue { background: #3B82F6; }
+html.dark .fv-btn-blue:hover { background: #60A5FA; }
+#auth-screen .fv-input:focus { border-color: #3B82F6; }
+
+/* Menús desplegables con fondo sólido para que no se mezclen con lo de atrás */
+html.dark #pref-menu, html.dark #user-menu { background: #1E293B; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* Etiquetas del menú siempre alineadas a la izquierda (aunque ocupen dos líneas) */
+.nav-item { text-align: left; }
