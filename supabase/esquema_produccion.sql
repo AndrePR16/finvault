@@ -1,6 +1,6 @@
 -- ============================================================================
 -- FinVault · Estructura COMPLETA para una base nueva (producción)
--- Equivale a la base actual con los scripts 01 a 09 ya aplicados, pero vacía.
+-- Equivale a la base actual con los scripts 01 a 11 ya aplicados, pero vacía.
 -- Correr UNA vez en el proyecto Supabase NUEVO > SQL Editor > Run.
 -- No crea datos, salvo el perfil Superadmin del paso final (ver abajo).
 -- ============================================================================
@@ -93,7 +93,7 @@ create table public.deudas_cuotas (
 );
 
 -- ---------------------------------------------------------------------------
--- Lo que me deben (06)
+-- Lo que me deben y lo que debo (06, 12)
 -- ---------------------------------------------------------------------------
 create table public.prestamos (
   id             uuid primary key default gen_random_uuid(),
@@ -104,14 +104,19 @@ create table public.prestamos (
   fecha_limite   date,
   cuenta_id      uuid references public.cuentas(id) on delete set null,
   nota           text default '',
-  estado         text not null default 'Activo' check (estado in ('Activo','Perdido')),
+  estado         text not null default 'Activo' check (estado in ('Activo','Perdido','Perdonado')),
   monto_perdido  numeric not null default 0,
   fecha_perdido  date,
+  sentido        text not null default 'MeDeben' check (sentido in ('MeDeben','Debo')),
+  clasificacion  text,
+  categoria      text,
+  grupo_id       uuid,
   created_at     timestamptz not null default now()
 );
+create index prestamos_grupo_idx on public.prestamos (grupo_id);
 
 -- ---------------------------------------------------------------------------
--- Movimientos (01, 04, 06)
+-- Movimientos (01, 04, 06, 12)
 -- ---------------------------------------------------------------------------
 create table public.transacciones (
   id                  uuid primary key default gen_random_uuid(),
@@ -137,12 +142,14 @@ create table public.transacciones (
   cuenta_destino_id   uuid references public.cuentas(id) on delete set null,
   cuotas              smallint not null default 1 check (cuotas between 1 and 60),
   cuota_monto         numeric,
-  prestamo_id         uuid references public.prestamos(id) on delete set null
+  prestamo_id         uuid references public.prestamos(id) on delete set null,
+  grupo_id            uuid
 );
 create index transacciones_user_idx           on public.transacciones (user_id);
 create index transacciones_cuenta_idx         on public.transacciones (cuenta_id);
 create index transacciones_cuenta_destino_idx on public.transacciones (cuenta_destino_id);
 create index transacciones_prestamo_idx       on public.transacciones (prestamo_id);
+create index transacciones_grupo_idx          on public.transacciones (grupo_id);
 
 -- ---------------------------------------------------------------------------
 -- Presupuestos (03) y metas (05)
@@ -314,14 +321,17 @@ insert into storage.buckets (id, name, public)
 values ('comprobantes', 'comprobantes', false)
 on conflict (id) do nothing;
 
-create policy "Ver comprobantes autenticados" on storage.objects for select to authenticated
-  using (bucket_id = 'comprobantes');
-create policy "Subir comprobantes autenticados" on storage.objects for insert to authenticated
-  with check (bucket_id = 'comprobantes');
-create policy "Actualizar comprobantes autenticados" on storage.objects for update to authenticated
-  using (bucket_id = 'comprobantes');
-create policy "Borrar comprobantes autenticados" on storage.objects for delete to authenticated
-  using (bucket_id = 'comprobantes');
+-- Cada archivo solo lo ve y maneja quien lo subió; se sube en la carpeta <id de usuario>/
+create policy "Comprobantes: ver propios" on storage.objects for select to authenticated
+  using (bucket_id = 'comprobantes' and owner_id = (select auth.uid())::text);
+create policy "Comprobantes: subir en carpeta propia" on storage.objects for insert to authenticated
+  with check (bucket_id = 'comprobantes'
+              and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "Comprobantes: cambiar propios" on storage.objects for update to authenticated
+  using (bucket_id = 'comprobantes' and owner_id = (select auth.uid())::text)
+  with check (bucket_id = 'comprobantes' and owner_id = (select auth.uid())::text);
+create policy "Comprobantes: borrar propios" on storage.objects for delete to authenticated
+  using (bucket_id = 'comprobantes' and owner_id = (select auth.uid())::text);
 
 -- ---------------------------------------------------------------------------
 -- Permisos de la API (por si el proyecto se creó sin "Grant API access")
@@ -332,6 +342,26 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant execute on function public.es_superadmin(), public.es_usuario(),
   public.admin_reset_user_password(uuid, text), public.marcar_clave_cambiada() to authenticated;
 revoke all on all tables in schema public from anon;
+
+-- ---------------------------------------------------------------------------
+-- Tiempo real entre dispositivos
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    create publication supabase_realtime;
+  end if;
+  foreach t in array array['transacciones','cuentas','conceptos_recurrentes','deudas_cuotas',
+                           'presupuestos','metas','prestamos','garantias']
+  loop
+    if not exists (select 1 from pg_publication_tables
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';
 

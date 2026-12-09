@@ -937,3 +937,161 @@ fvAdd([
   ['Tu correo aún no está confirmado. Pide al administrador que active tu cuenta.', 'Your email is not confirmed yet. Ask the administrator to activate your account.', 'Seu e-mail ainda não foi confirmado. Peça ao administrador para ativar sua conta.'],
   ['Mostrar contraseña', 'Show password', 'Mostrar senha']
 ]);
+fvAdd([
+  ['No se pudo abrir el comprobante. Puede que haya sido eliminado o que no tengas permiso para verlo.', 'The receipt could not be opened. It may have been deleted or you may not have permission to view it.', 'Não foi possível abrir o comprovante. Ele pode ter sido excluído ou você não tem permissão para vê-lo.'],
+  ['Comprobante', 'Receipt', 'Comprovante']
+]);
+fvAddPatterns([
+  [/^No se pudo subir el archivo: (.+)$/, 'The file could not be uploaded: $1', 'Não foi possível enviar o arquivo: $1']
+]);
+fvAdd([
+  ['Sin conexión: puedes ver la app, pero los cambios no se guardarán hasta que vuelva internet.', 'Offline: you can view the app, but changes won\'t be saved until you\'re back online.', 'Sem conexão: você pode ver o app, mas as alterações não serão salvas até a internet voltar.']
+]);
+fvAdd([
+  ['Calendario', 'Calendar', 'Calendário'],
+  ['Calendario de gastos', 'Spending calendar', 'Calendário de gastos'],
+  ['Lo que gastaste cada día del mes elegido y los pagos que vienen. Toca un día para ver el detalle.', 'What you spent each day of the selected month and upcoming payments. Tap a day to see the details.', 'O que você gastou em cada dia do mês escolhido e os próximos pagamentos. Toque em um dia para ver os detalhes.'],
+  ['Más gasto', 'Higher spending', 'Maior gasto'],
+  ['Pago programado', 'Scheduled payment', 'Pagamento programado'],
+  ['Ingreso', 'Income', 'Receita'],
+  ['Gastado en el mes', 'Spent this month', 'Gasto no mês'],
+  ['Día de más gasto', 'Highest-spending day', 'Dia de maior gasto'],
+  ['Días sin gastar', 'No-spend days', 'Dias sem gastar'],
+  ['Pagos programados', 'Scheduled payments', 'Pagamentos programados'],
+  ['Sin movimientos este día.', 'No transactions this day.', 'Sem movimentos neste dia.']
+]);
+fvAddPatterns([
+  [/^(\d+) día\(s\) con gastos$/, '$1 day(s) with spending', '$1 dia(s) com gastos'],
+  [/^de (\d+) día\(s\)$/, 'out of $1 day(s)', 'de $1 dia(s)'],
+  [/^(\d+) pago\(s\) en el mes$/, '$1 payment(s) this month', '$1 pagamento(s) no mês'],
+  [/^Gastos: (.+)$/, 'Spending: $1', 'Gastos: $1'],
+  [/^Ingresos: (.+)$/, 'Income: $1', 'Receitas: $1']
+]);
+fvAdd([
+  ['Gastos:', 'Spending:', 'Gastos:'],
+  ['Ingresos:', 'Income:', 'Receitas:']
+]);
+fvAdd([
+  ['Bloqueo con PIN', 'PIN lock', 'Bloqueio com PIN'],
+  ['🔒 Bloqueo con PIN', '🔒 PIN lock', '🔒 Bloqueio com PIN'],
+  ['Al abrir la app, o al volver a ella, se pedirá un PIN de 4 dígitos antes de mostrar tus montos. Se guarda solo en este dispositivo.', 'When you open or return to the app, a 4-digit PIN will be required before your amounts are shown. It is stored only on this device.', 'Ao abrir ou voltar ao app, um PIN de 4 dígitos será pedido antes de mostrar seus valores. Ele fica salvo só neste dispositivo.'],
+  ['PIN actual', 'Current PIN', 'PIN atual'],
+  ['Nuevo PIN', 'New PIN', 'Novo PIN'],
+  ['Nuevo PIN (opcional)', 'New PIN (optional)', 'Novo PIN (opcional)'],
+  ['Confirmar PIN', 'Confirm PIN', 'Confirmar PIN'],
+  ['Bloquear al volver a la app después de', 'Lock when returning to the app after', 'Bloquear ao voltar ao app depois de'],
+  ['Inmediatamente', 'Immediately', 'Imediatamente'],
+  ['1 minuto', '1 minute', '1 minuto'],
+  ['5 minutos', '5 minutes', '5 minutos'],
+  ['15 minutos', '15 minutes', '15 minutos'],
+  ['Desactivar PIN', 'Turn off PIN', 'Desativar PIN'],
+  ['Activar PIN', 'Turn on PIN', 'Ativar PIN'],
+  ['Guardar', 'Save', 'Salvar'],
+  ['Ingresa tu PIN', 'Enter your PIN', 'Digite seu PIN'],
+  ['Borrar', 'Delete', 'Apagar'],
+  ['¿Olvidaste tu PIN? Entrar con contraseña', 'Forgot your PIN? Sign in with password', 'Esqueceu o PIN? Entrar com senha'],
+  ['El PIN actual no es correcto.', 'The current PIN is incorrect.', 'O PIN atual está incorreto.'],
+  ['El PIN debe tener exactamente 4 números.', 'The PIN must be exactly 4 digits.', 'O PIN deve ter exatamente 4 números.'],
+  ['Los PIN no coinciden.', 'The PINs do not match.', 'Os PINs não coincidem.'],
+  ['Para desactivarlo, escribe tu PIN actual.', 'To turn it off, enter your current PIN.', 'Para desativá-lo, digite seu PIN atual.'],
+  ['Se guardaron los cambios del PIN.', 'PIN changes saved.', 'As alterações do PIN foram salvas.'],
+  ['PIN activado. Se pedirá al abrir o volver a la app.', 'PIN turned on. It will be required when opening or returning to the app.', 'PIN ativado. Será pedido ao abrir ou voltar ao app.'],
+  ['PIN desactivado en este dispositivo.', 'PIN turned off on this device.', 'PIN desativado neste dispositivo.'],
+  ['Demasiados intentos con el PIN. Ingresa con tu contraseña.', 'Too many PIN attempts. Sign in with your password.', 'Muitas tentativas com o PIN. Entre com sua senha.'],
+  ['Ingresa con tu contraseña. Luego puedes crear un PIN nuevo desde tu menú.', 'Sign in with your password. You can then create a new PIN from your menu.', 'Entre com sua senha. Depois você pode criar um novo PIN no seu menu.']
+]);
+fvAddPatterns([
+  [/^PIN incorrecto\. Te quedan (\d+) intento\(s\)\.$/, 'Wrong PIN. $1 attempt(s) left.', 'PIN incorreto. Restam $1 tentativa(s).']
+]);
+fvAdd([
+  ['Amigos y préstamos', 'Friends & loans', 'Amigos e empréstimos'],
+  ['➗ Dividir gasto', '➗ Split expense', '➗ Dividir gasto'],
+  ['Dividir gasto', 'Split expense', 'Dividir gasto'],
+  ['Lo que debo', 'What I owe', 'O que eu devo'],
+  ['Cuando un amigo paga por ti. Tu parte cuenta como gasto recién cuando le pagas.', 'When a friend pays for you. Your share counts as an expense only when you pay them back.', 'Quando um amigo paga por você. Sua parte só conta como gasto quando você paga a ele.'],
+  ['Editar lo que debo', 'Edit what I owe', 'Editar o que eu devo'],
+  ['¿A quién le debes?', 'Who do you owe?', 'A quem você deve?'],
+  ['Le pago hasta (opcional)', 'I pay back by (optional)', 'Pago até (opcional)'],
+  ['Registrar pago', 'Record payment', 'Registrar pagamento'],
+  ['Guardar pago', 'Save payment', 'Salvar pagamento'],
+  ['Este pago se registra como tu gasto, con la categoría del gasto dividido.', 'This payment is recorded as your expense, with the category of the split expense.', 'Este pagamento é registrado como seu gasto, com a categoria do gasto dividido.'],
+  ['Falta pagar', 'Still to pay', 'Falta pagar'],
+  ['Pagar', 'Pay', 'Pagar'],
+  ['Me lo perdonó', 'They let it go', 'Me perdoou'],
+  ['Perdonado', 'Forgiven', 'Perdoado'],
+  ['Debes', 'You owe', 'Você deve'],
+  ['Te perdonó', 'Forgiven', 'Perdoou'],
+  ['le pagaste', 'you paid', 'você pagou'],
+  ['Le pagaste', 'You paid', 'Você pagou'],
+  ['No le debes a nadie. Cuando un amigo pague por ti, usa "➗ Dividir gasto".', 'You don\'t owe anyone. When a friend pays for you, use "➗ Split expense".', 'Você não deve a ninguém. Quando um amigo pagar por você, use "➗ Dividir gasto".'],
+  ['¿Quién pagó la cuenta?', 'Who paid the bill?', 'Quem pagou a conta?'],
+  ['Yo pagué', 'I paid', 'Eu paguei'],
+  ['Pagó un amigo', 'A friend paid', 'Um amigo pagou'],
+  ['¿Qué fue?', 'What was it?', 'O que foi?'],
+  ['Ej. Cena de cumpleaños', 'E.g. Birthday dinner', 'Ex. Jantar de aniversário'],
+  ['Total de la cuenta', 'Bill total', 'Total da conta'],
+  ['Pagaste con', 'You paid with', 'Você pagou com'],
+  ['Parte de cada amigo', 'Each friend\'s share', 'Parte de cada amigo'],
+  ['Partes iguales', 'Equal shares', 'Partes iguais'],
+  ['+ Agregar amigo', '+ Add friend', '+ Adicionar amigo'],
+  ['Yo también consumí', 'I also had some', 'Eu também consumi'],
+  ['Tu parte (cuenta como gasto)', 'Your share (counts as expense)', 'Sua parte (conta como gasto)'],
+  ['Lo de cada amigo queda en Lo que me deben, y ahí registras sus abonos.', 'Each friend\'s share goes to Money Owed to Me, where you record their payments.', 'A parte de cada amigo vai para O que me devem, onde você registra os pagamentos.'],
+  ['¿Quién pagó?', 'Who paid?', 'Quem pagou?'],
+  ['Entre cuántos (contándote)', 'Split among (including you)', 'Entre quantos (contando você)'],
+  ['Tu parte', 'Your share', 'Sua parte'],
+  ['Tu parte queda en Lo que debo y cuenta como gasto recién cuando le pagas.', 'Your share goes to What I owe and counts as an expense only when you pay them.', 'Sua parte vai para O que eu devo e só conta como gasto quando você pagar.'],
+  ['Quitar', 'Remove', 'Remover'],
+  ['Las partes de tus amigos suman más que el total.', 'Your friends\' shares add up to more than the total.', 'As partes dos seus amigos somam mais que o total.'],
+  ['Escribe el total del gasto.', 'Enter the expense total.', 'Digite o total do gasto.'],
+  ['Revisa el total', 'Check the total', 'Confira o total'],
+  ['Tu parte debe ser mayor a cero y no mayor al total.', 'Your share must be above zero and not above the total.', 'Sua parte deve ser maior que zero e não maior que o total.'],
+  ['Revisa tu parte', 'Check your share', 'Confira sua parte'],
+  ['Cada amigo necesita nombre y un monto mayor a cero.', 'Each friend needs a name and an amount above zero.', 'Cada amigo precisa de nome e um valor maior que zero.'],
+  ['Revisa los amigos', 'Check your friends', 'Confira os amigos'],
+  ['Revisa los montos', 'Check the amounts', 'Confira os valores'],
+  ['Falta correr el script 12_gastos_entre_amigos.sql en Supabase.', 'You still need to run 12_gastos_entre_amigos.sql in Supabase.', 'Falta rodar o script 12_gastos_entre_amigos.sql no Supabase.'],
+  ['Se guardaron los cambios.', 'Changes saved.', 'Alterações salvas.'],
+  ['Reabierto.', 'Reopened.', 'Reaberto.'],
+  ['Eliminado.', 'Deleted.', 'Excluído.'],
+  ['Listo, ya no aparece en Lo que debo.', 'Done, it no longer appears in What I owe.', 'Pronto, não aparece mais em O que eu devo.'],
+  ['Sí, me lo perdonó', 'Yes, they let it go', 'Sim, me perdoou'],
+  ['mi parte (compartido)', 'my share (split)', 'minha parte (dividido)']
+]);
+fvAddPatterns([
+  [/^Pagó por ti el (.+)$/, 'Paid for you on $1', 'Pagou por você em $1'],
+  [/^pago a (.+)$/, 'payment to $1', 'pagamento a $1'],
+  [/^Pago a (.+)$/, 'Payment to $1', 'Pagamento a $1'],
+  [/^parte de (.+)$/, '$1\'s share', 'parte de $1'],
+  [/^¿(.+) te perdonó lo que falta \((.+)\)\? Se cerrará sin registrar gasto ni mover tus cuentas\.$/, 'Did $1 let go of the rest ($2)? It will be closed without recording an expense or moving your accounts.', '$1 perdoou o que falta ($2)? Será fechado sem registrar gasto nem mexer nas suas contas.'],
+  [/^Anotado en Lo que debo: le debes (.+) a (.+)\. Contará como gasto cuando le pagues\.$/, 'Added to What I owe: you owe $1 to $2. It will count as an expense when you pay.', 'Anotado em O que eu devo: você deve $1 a $2. Contará como gasto quando você pagar.'],
+  [/^Gasto dividido\. Tu parte \((.+)\) cuenta como gasto y lo de tus amigos quedó en Lo que me deben\.$/, 'Expense split. Your share ($1) counts as an expense and your friends\' shares went to Money Owed to Me.', 'Gasto dividido. Sua parte ($1) conta como gasto e a dos amigos foi para O que me devem.'],
+  [/^Ya no le debes nada a (.+)\. 🎉$/, 'You no longer owe anything to $1. 🎉', 'Você não deve mais nada a $1. 🎉'],
+  [/^Pago registrado\. Aún le debes (.+)\.$/, 'Payment recorded. You still owe $1.', 'Pagamento registrado. Você ainda deve $1.'],
+  [/^Ya le pagaste (.+): el monto no puede ser menor\.$/, 'You already paid $1: the amount cannot be lower.', 'Você já pagou $1: o valor não pode ser menor.'],
+  [/^¿Reabrir lo que le debes a (.+)\? Volverá a la lista de Lo que debo\.$/, 'Reopen what you owe $1? It will go back to What I owe.', 'Reabrir o que você deve a $1? Voltará para O que eu devo.'],
+  [/^¿Eliminar lo que le debes a (.+)\? También se borrarán tus (\d+) pago\(s\) y los saldos de tus cuentas volverán a como estaban\.$/, 'Delete what you owe $1? Your $2 payment(s) will also be deleted and your account balances will go back to how they were.', 'Excluir o que você deve a $1? Seus $2 pagamento(s) também serão apagados e os saldos voltarão ao que eram.'],
+  [/^¿Eliminar lo que le debes a (.+)\?$/, 'Delete what you owe $1?', 'Excluir o que você deve a $1?']
+]);
+fvAdd([
+  ['📤 Compartir resumen', '📤 Share summary', '📤 Compartilhar resumo'],
+  ['Compartir resumen del mes', 'Share monthly summary', 'Compartilhar resumo do mês'],
+  ['Mostrar montos (si lo desmarcas, solo se ven porcentajes)', 'Show amounts (uncheck to show percentages only)', 'Mostrar valores (desmarque para ver só porcentagens)'],
+  ['La imagen se crea en tu dispositivo con el mes seleccionado. No incluye tus cuentas ni tu nombre.', 'The image is created on your device for the selected month. It does not include your accounts or your name.', 'A imagem é criada no seu dispositivo com o mês selecionado. Não inclui suas contas nem seu nome.'],
+  ['⬇️ Descargar', '⬇️ Download', '⬇️ Baixar'],
+  ['📤 Compartir', '📤 Share', '📤 Compartilhar'],
+  ['Tu navegador no permite compartir directo. Se descargó la imagen para que la envíes.', 'Your browser cannot share directly. The image was downloaded so you can send it.', 'Seu navegador não permite compartilhar direto. A imagem foi baixada para você enviar.'],
+  ['Imagen descargada', 'Image downloaded', 'Imagem baixada'],
+  ['Mi resumen del mes', 'My monthly summary', 'Meu resumo do mês'],
+  ['Balance del mes', 'Monthly balance', 'Saldo do mês'],
+  ['Ahorré el {pct}% de mis ingresos', 'I saved {pct}% of my income', 'Economizei {pct}% da minha renda'],
+  ['Gasté {pct}% más de lo que ingresó', 'I spent {pct}% more than I earned', 'Gastei {pct}% a mais do que ganhei'],
+  ['Gastos', 'Spending', 'Gastos'],
+  ['Igual que el mes anterior', 'Same as last month', 'Igual ao mês anterior'],
+  ['{signo} {pct}% vs mes anterior', '{signo} {pct}% vs last month', '{signo} {pct}% vs mês anterior'],
+  ['En qué gasté', 'Where my money went', 'Onde gastei'],
+  ['Sin gastos este mes', 'No spending this month', 'Sem gastos neste mês'],
+  ['Gasto hormiga', 'Small expenses', 'Gastos formiga'],
+  ['Día de más gasto', 'Top spending day', 'Dia de maior gasto'],
+  ['Hecho con FinVault', 'Made with FinVault', 'Feito com FinVault']
+]);

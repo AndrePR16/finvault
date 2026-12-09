@@ -295,3 +295,19 @@ html.dark #pref-menu, html.dark #user-menu { background: #1E293B; backdrop-filte
 .fv-reglas li.ok::before { content: "✓ "; }
 html.light .fv-reglas li { color: #64748B; }
 html.light .fv-reglas li.ok { color: #059669; }
+
+/* Bloqueo con PIN */
+.fv-lock { background: #0F172A; }
+html.light .fv-lock { background: #F4F7FB; }
+html.fv-bloqueado body { overflow: hidden; }
+.fv-pin-dot { width: 14px; height: 14px; border-radius: 9999px; border: 2px solid #60A5FA; display: inline-block; transition: background .12s; }
+.fv-pin-dot.lleno { background: #3B82F6; }
+html.light .fv-pin-dot { border-color: #2563EB; }
+html.light .fv-pin-dot.lleno { background: #2563EB; }
+.fv-pin-key { height: 56px; border-radius: 9999px; font-size: 1.25rem; font-weight: 600; color: #E2E8F0;
+  background: rgba(51, 65, 85, .55); border: 1px solid rgba(71, 85, 105, .6); transition: background .12s; }
+.fv-pin-key:hover, .fv-pin-key:active { background: rgba(59, 130, 246, .3); }
+html.light .fv-pin-key { color: #1E293B; background: #FFFFFF; border-color: #DCE6F2; }
+html.light .fv-pin-key:hover, html.light .fv-pin-key:active { background: #E6F0FC; }
+@keyframes fv-shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-8px); } 40%,80% { transform: translateX(8px); } }
+.fv-shake { animation: fv-shake .35s; }
