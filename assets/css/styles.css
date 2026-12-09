@@ -274,3 +274,16 @@ html.dark #pref-menu, html.dark #user-menu { background: #1E293B; backdrop-filte
 
 /* Etiquetas del menú siempre alineadas a la izquierda (aunque ocupen dos líneas) */
 .nav-item { text-align: left; }
+
+/* Celular: el menú de idioma y moneda ocupa el ancho de la pantalla
+   (sin esto se pegaba al botón 🌐 y se salía por la izquierda) */
+@media (max-width: 639px) {
+  #pref-menu {
+    position: fixed !important;
+    left: 0.75rem !important;
+    right: 0.75rem !important;
+    top: 64px !important;
+    width: auto !important;
+    margin-top: 0 !important;
+  }
+}
