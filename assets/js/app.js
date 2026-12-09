@@ -163,11 +163,14 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
     errEl.classList.remove('hidden');
     return;
   }
+  sessionStorage.setItem('fv-pin-saltar', '1'); // recién entró con su contraseña
   await checkSession();
 });
 
 async function logout() {
+  ocultarBloqueoPin();
   stopSessionTracking();
+  detenerTiempoReal();
   await sb.auth.signOut();
   currentUserProfile = null;
   await checkSession();
@@ -186,12 +189,14 @@ async function checkSession() {
     }
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app-screen').classList.remove('hidden');
+    if (sessionStorage.getItem('fv-pin-saltar')) sessionStorage.removeItem('fv-pin-saltar');
+    else if (getPinConf()) mostrarBloqueoPin();
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
     document.getElementById('month-selector')?.classList.toggle('hidden', isSuperadmin);
 
-    ['mod-resumen', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
+    ['mod-resumen', 'mod-calendario', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
       document.querySelector(`[data-module="${mod}"]`)?.classList.toggle('hidden', isSuperadmin);
     });
 
@@ -202,11 +207,13 @@ async function checkSession() {
       switchModule('mod-resumen');
       onTxTipoChange();
       startSessionTracking(); // el registro de la sesión no bloquea la carga
+      iniciarTiempoReal();    // cambios desde otros dispositivos al instante
       // Primero lo que necesita el resumen (presupuestos y préstamos), en paralelo; luego el resto, también en paralelo.
       await Promise.all([loadPresupuestos(), loadPrestamos()]);
       loadMetas();
       await Promise.all([loadMonthTransactions(), loadRecurrentes(), loadDeudas(), loadGarantias()]);
       renderProximosPagos();
+      renderCalendario(); // ya con recurrentes y deudas cargados
     }
   } else {
     stopSessionTracking();
@@ -311,17 +318,49 @@ async function uploadFileToStorage(fileInputId, folder) {
   if (!input || !input.files || !input.files[0]) return '';
 
   const file = input.files[0];
-  const ext = file.name.split('.').pop();
-  const filePath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  // Cada usuario guarda en su propia carpeta: <id de usuario>/<tipo>/<archivo>
+  const { data: { session } } = await sb.auth.getSession();
+  const uid = session?.user?.id || currentUserProfile?.user_id || 'sin-usuario';
+  const filePath = `${uid}/${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
   const { error } = await sb.storage.from('comprobantes').upload(filePath, file);
   if (error) {
     console.error('Error subiendo archivo:', error.message);
+    showNotifyModal('No se pudo subir el archivo: ' + error.message, 'Error', 'error');
     return '';
   }
+  // Se guarda la ruta (no un enlace público): para verlo se pide un enlace temporal
+  return filePath;
+}
 
-  const { data } = sb.storage.from('comprobantes').getPublicUrl(filePath);
-  return data?.publicUrl || '';
+// Acepta la ruta nueva o el enlace antiguo (…/comprobantes/<ruta>) y devuelve la ruta
+function rutaComprobante(valor) {
+  const v = String(valor || '').trim();
+  if (!v) return '';
+  const m = v.match(/\/comprobantes\/([^?#]+)/);
+  return m ? decodeURIComponent(m[1]) : v;
+}
+
+function linkComprobante(valor, texto, clase, titulo = '') {
+  if (!valor) return '';
+  return `<a href="#" data-comp="${escapeHtml(valor)}" onclick="abrirComprobante(this.dataset.comp); return false;"` +
+    `${titulo ? ` title="${escapeHtml(titulo)}"` : ''} class="${clase}">${texto}</a>`;
+}
+
+async function abrirComprobante(valor) {
+  const ruta = rutaComprobante(valor);
+  if (!ruta) return;
+  // La pestaña se abre al instante (si no, el navegador la bloquea) y luego se carga el archivo
+  const win = window.open('', '_blank');
+  const { data, error } = await sb.storage.from('comprobantes').createSignedUrl(ruta, 300);
+  if (error || !data?.signedUrl) {
+    if (win) win.close();
+    showNotifyModal('No se pudo abrir el comprobante. Puede que haya sido eliminado o que no tengas permiso para verlo.', 'Comprobante', 'error');
+    return;
+  }
+  if (win) win.location.href = data.signedUrl;
+  else window.location.href = data.signedUrl;
 }
 
 // ============================================================================
@@ -520,6 +559,7 @@ async function loadMonthTransactions() {
   renderPresupuestos();
   renderMetricas();
   renderPrestamos(); // nombres de cuentas al día
+  renderCalendario();
 }
 
 function renderResumenKPIs() {
@@ -625,7 +665,7 @@ function renderResumenHistorial() {
           <div class="flex items-center gap-2">
             <span class="text-sm font-medium text-white truncate">${escapeHtml(tx.categoria)}</span>
             <span class="text-[10px] px-2 py-0.5 rounded-full ${isTransfer ? 'bg-violet-500/20 text-violet-300' : badgeColor}">${isTransfer ? 'Transferencia' : escapeHtml(tx.origen)}</span>
-            ${tx.voucher_url ? `<a href="${escapeHtml(tx.voucher_url)}" target="_blank" rel="noopener" title="Ver voucher" class="text-xs text-emerald-400 hover:underline">📎</a>` : ''}
+            ${linkComprobante(tx.voucher_url, '📎', 'text-xs text-emerald-400 hover:underline', 'Ver voucher')}
           </div>
           <p class="text-[11px] text-slate-400 truncate">
             ${escapeHtml(tx.fecha)} • ${escapeHtml(tx.responsable)} • ${escapeHtml(describeCuentaTx(tx))}${tx.num_operacion ? ` (Op: ${escapeHtml(tx.num_operacion)})` : ''}${tx.detalle_items ? ` • Ítems: ${escapeHtml(tx.detalle_items)}` : ''}${tx.nota ? ` • ${escapeHtml(tx.nota)}` : ''}
@@ -692,7 +732,7 @@ function renderMovimientosBandeja() {
           <div class="flex items-center gap-2">
             <span class="text-sm font-semibold text-white truncate">${escapeHtml(tx.categoria)}</span>
             <span class="hidden sm:inline text-[11px] text-slate-400 shrink-0">(${escapeHtml(tx.clasificacion)})</span>
-            ${tx.voucher_url ? `<a href="${escapeHtml(tx.voucher_url)}" target="_blank" rel="noopener" title="Ver Voucher" class="text-xs text-emerald-400 hover:underline">📎 Voucher</a>` : ''}
+            ${linkComprobante(tx.voucher_url, '📎 Voucher', 'text-xs text-emerald-400 hover:underline', 'Ver Voucher')}
           </div>
           <p class="text-[11px] text-slate-400 truncate">
             ${escapeHtml(tx.fecha)} • ${escapeHtml(describeCuentaTx(tx))}${tx.num_operacion ? ` • Op: ${escapeHtml(tx.num_operacion)}` : ''} • Por: <span class="text-emerald-400">${escapeHtml(tx.responsable)}</span>
@@ -1513,6 +1553,8 @@ function describeCuentaTx(tx) {
   const nombre = id => cuentasCache.find(c => c.id === id)?.nombre;
   if (tx.prestamo_id) {
     const persona = getPrestamoPersona(tx.prestamo_id) || 'otra persona';
+    const pr = prestamosCache.find(x => x.id === tx.prestamo_id);
+    if (pr?.sentido === 'Debo') return `${nombre(tx.cuenta_id) || 'Sin cuenta'} → pago a ${persona}`;
     if (tx.tipo === 'Egreso') return `Préstamo a ${persona} (perdido)`;
     if (tx.cuenta_id) return `${nombre(tx.cuenta_id) || 'Cuenta'} → préstamo a ${persona}`;
     return `${persona} → ${nombre(tx.cuenta_destino_id) || 'sin cuenta'}`;
@@ -2347,18 +2389,21 @@ function getPrestamoPersona(id) {
 
 function calcPrestamo(p) {
   const movs = prestamosMovs.filter(t => t.prestamo_id === p.id);
-  const abonos = movs.filter(t => t.categoria === PRESTAMO_CAT_ABONO).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const debo = p.sentido === 'Debo';
+  // Lo que me deben: abonos que entran. Lo que debo: pagos (egresos) que salen.
+  const abonos = movs.filter(t => debo ? t.tipo === 'Egreso' : t.categoria === PRESTAMO_CAT_ABONO).sort((a, b) => b.fecha.localeCompare(a.fecha));
   const cobrado = abonos.reduce((a, t) => a + (Number(t.monto) || 0), 0);
   const monto = Number(p.monto) || 0;
   const falta = Math.max(0, monto - cobrado);
   const hoy = getLocalTodayISO();
   const perdido = p.estado === 'Perdido';
-  const cobradoTodo = !perdido && falta <= 0.005;
+  const perdonado = p.estado === 'Perdonado';
+  const cobradoTodo = !perdido && !perdonado && falta <= 0.005;
   return {
-    abonos, cobrado, monto, falta, perdido, cobradoTodo,
+    abonos, cobrado, monto, falta, perdido, perdonado, cobradoTodo, debo,
     salida: movs.find(t => t.categoria === PRESTAMO_CAT_SALIDA),
     pct: monto ? Math.min(100, (cobrado / monto) * 100) : 0,
-    vencido: !perdido && !cobradoTodo && !!p.fecha_limite && p.fecha_limite < hoy
+    vencido: !perdido && !perdonado && !cobradoTodo && !!p.fecha_limite && p.fecha_limite < hoy
   };
 }
 
@@ -2366,9 +2411,11 @@ function renderPrestamos() {
   const cont = document.getElementById('prestamos-list');
   const contCerrados = document.getElementById('prestamos-cerrados');
   if (!cont || !contCerrados) return;
-  const todos = prestamosCache.map(p => ({ ...p, k: calcPrestamo(p) }));
+  const todosAll = prestamosCache.map(p => ({ ...p, k: calcPrestamo(p) }));
+  const todos = todosAll.filter(p => !p.k.debo);
   const activos = todos.filter(p => !p.k.perdido && !p.k.cobradoTodo);
-  const cerrados = todos.filter(p => p.k.perdido || p.k.cobradoTodo);
+  const cerrados = todosAll.filter(p => p.k.perdido || p.k.perdonado || p.k.cobradoTodo);
+  renderLoQueDebo(todosAll.filter(p => p.k.debo && !p.k.perdonado && !p.k.cobradoTodo));
 
   const totalFalta = activos.reduce((a, p) => a + p.k.falta, 0);
   const personas = new Set(activos.map(p => p.persona.trim().toLowerCase())).size;
@@ -2421,15 +2468,23 @@ function renderPrestamos() {
       <div class="flex items-center justify-between gap-3 py-2">
         <div class="min-w-0">
           <p class="text-sm text-white truncate">${escapeHtml(p.persona)}
-            ${p.k.perdido
-              ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Perdido</span>'
-              : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Cobrado</span>'}</p>
-          <p class="text-[11px] text-slate-400">${p.k.perdido
-            ? `Cobraste ${moneyH(p.k.cobrado)} de ${moneyH(p.k.monto)} · perdido ${moneyH(p.monto_perdido)}`
-            : `Te devolvió ${moneyH(p.k.monto)} · prestado el ${formatFechaCorta(p.fecha)}`}</p>
+            ${p.k.debo
+              ? (p.k.perdonado
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">Perdonado</span>'
+                : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Pagado</span>')
+              : p.k.perdido
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Perdido</span>'
+                : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Cobrado</span>'}</p>
+          <p class="text-[11px] text-slate-400">${p.k.debo
+            ? (p.k.perdonado
+              ? `Te perdonó ${moneyH(p.k.falta)}${p.k.cobrado > 0 ? ` · le pagaste ${moneyH(p.k.cobrado)}` : ''}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}`
+              : `Le pagaste ${moneyH(p.k.monto)}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}`)
+            : p.k.perdido
+              ? `Cobraste ${moneyH(p.k.cobrado)} de ${moneyH(p.k.monto)} · perdido ${moneyH(p.monto_perdido)}`
+              : `Te devolvió ${moneyH(p.k.monto)} · prestado el ${formatFechaCorta(p.fecha)}`}</p>
         </div>
         <div class="flex gap-2 shrink-0">
-          ${p.k.perdido ? `<button type="button" onclick="reabrirPrestamo('${p.id}')" class="text-[11px] text-emerald-400 hover:underline">Reabrir</button>` : ''}
+          ${p.k.perdido || p.k.perdonado ? `<button type="button" onclick="reabrirPrestamo('${p.id}')" class="text-[11px] text-emerald-400 hover:underline">Reabrir</button>` : ''}
           <button type="button" onclick="eliminarPrestamo('${p.id}')" title="Eliminar" class="text-[11px] text-slate-400 hover:text-rose-300">🗑️</button>
         </div>
       </div>`).join('')}` : '';
@@ -2440,7 +2495,10 @@ function openPrestamoModal(editId = '') {
   document.getElementById('prestamo-form').reset();
   document.getElementById('prestamo-edit-id').value = editId;
   const p = editId ? prestamosCache.find(x => x.id === editId) : null;
-  document.getElementById('prestamo-modal-title').textContent = p ? 'Editar préstamo' : 'Nuevo préstamo';
+  const debo = p?.sentido === 'Debo';
+  document.getElementById('prestamo-modal-title').textContent = debo ? 'Editar lo que debo' : p ? 'Editar préstamo' : 'Nuevo préstamo';
+  document.getElementById('prestamo-persona-label').textContent = debo ? '¿A quién le debes?' : '¿A quién?';
+  document.getElementById('prestamo-limite-label').textContent = debo ? 'Le pago hasta (opcional)' : 'Me paga hasta (opcional)';
   document.getElementById('prestamo-origen-wrap').classList.toggle('hidden', !!p);
   document.getElementById('prestamo-eliminar-btn').classList.toggle('hidden', !p);
   fillCuentaSelect('prestamo-cuenta', { allowNone: true });
@@ -2481,7 +2539,7 @@ document.getElementById('prestamo-form')?.addEventListener('submit', async (e) =
     const p = prestamosCache.find(x => x.id === editId);
     const k = p ? calcPrestamo(p) : null;
     if (k && monto < k.cobrado - 0.005) {
-      showNotifyModal(`Ya te abonaron ${money(k.cobrado)}: el monto no puede ser menor.`, 'Revisa el monto', 'error');
+      showNotifyModal(k.debo ? `Ya le pagaste ${money(k.cobrado)}: el monto no puede ser menor.` : `Ya te abonaron ${money(k.cobrado)}: el monto no puede ser menor.`, 'Revisa el monto', 'error');
       return;
     }
     if (k?.salida && monto > Number(k.salida.monto) + 0.005) {
@@ -2522,7 +2580,7 @@ document.getElementById('prestamo-form')?.addEventListener('submit', async (e) =
   }
   closeModal('prestamo-modal');
   Promise.all([loadPrestamos(), loadMonthTransactions()]);
-  showNotifyModal(editId ? 'Préstamo actualizado.' : 'Préstamo registrado. No cuenta como gasto.', 'Listo');
+  showNotifyModal(editId ? 'Se guardaron los cambios.' : 'Préstamo registrado. No cuenta como gasto.', 'Listo');
 });
 
 function openAbonoModal(prestamoId) {
@@ -2532,6 +2590,10 @@ function openAbonoModal(prestamoId) {
   document.getElementById('abono-form').reset();
   document.getElementById('abono-prestamo-id').value = prestamoId;
   document.getElementById('abono-titulo').textContent = `${p.persona} · falta ${money(k.falta)}`;
+  document.getElementById('abono-modal-title').textContent = k.debo ? 'Registrar pago' : 'Registrar abono';
+  document.getElementById('abono-cuenta-label').textContent = k.debo ? 'Sale de' : 'Entra a';
+  document.getElementById('abono-submit').textContent = k.debo ? 'Guardar pago' : 'Guardar abono';
+  document.getElementById('abono-ayuda').classList.toggle('hidden', !k.debo);
   fillCuentaSelect('abono-cuenta', { allowNone: true });
   if (p.cuenta_id && cuentasCache.some(c => c.id === p.cuenta_id && c.activa)) document.getElementById('abono-cuenta').value = p.cuenta_id;
   document.getElementById('abono-monto').value = k.falta.toFixed(2);
@@ -2553,6 +2615,34 @@ document.getElementById('abono-form')?.addEventListener('submit', async (e) => {
   const cuentaId = document.getElementById('abono-cuenta').value;
   const fecha = document.getElementById('abono-fecha').value;
   const extra = document.getElementById('abono-nota').value.trim();
+  if (k.debo) {
+    // Lo que debo: el pago a tu amigo es tu gasto real (con la categoría del gasto dividido)
+    if (cuentaId) {
+      const err = validarSaldo(cuentaId, monto);
+      if (err) { showNotifyModal(err, 'Saldo insuficiente', 'error'); return; }
+    }
+    const presAntes = snapshotPresupuestos();
+    const { error } = await sb.from('transacciones').insert([{
+      ...prestamoTxBase(fecha),
+      tipo: 'Egreso',
+      clasificacion: p.clasificacion || 'Gasto Fuerte',
+      categoria: p.categoria || 'Viajes / Eventos',
+      aplicar_presupuesto: true,
+      monto,
+      medio_pago: cuentaId ? getCuentaNombre(cuentaId) : 'Sin cuenta',
+      cuenta_id: cuentaId || null,
+      cuenta_destino_id: null,
+      prestamo_id: p.id,
+      grupo_id: p.grupo_id || null,
+      nota: `Pago a ${p.persona}${p.nota ? ` · ${p.nota}` : ''}${extra ? ` · ${extra}` : ''}`
+    }]);
+    if (error) { showNotifyModal('Error al registrar el pago: ' + error.message, 'Error', 'error'); return; }
+    closeModal('abono-modal');
+    Promise.all([loadPrestamos(), loadMonthTransactions()]);
+    const completo = monto >= k.falta - 0.005;
+    showNotifyModal((completo ? `Ya no le debes nada a ${p.persona}. 🎉` : `Pago registrado. Aún le debes ${money(k.falta - monto)}.`) + avisoPresupuestos(presAntes), 'Listo');
+    return;
+  }
   const { error } = await sb.from('transacciones').insert([{
     ...prestamoTxBase(fecha),
     categoria: PRESTAMO_CAT_ABONO,
@@ -2603,12 +2693,15 @@ function darPorPerdido(id) {
 function reabrirPrestamo(id) {
   const p = prestamosCache.find(x => x.id === id);
   if (!p) return;
-  showConfirmModal(`¿Reabrir el préstamo de ${p.persona}? Se quitará el egreso de ${money(p.monto_perdido)} que se registró al darlo por perdido.`, async () => {
-    await sb.from('transacciones').delete().eq('prestamo_id', id).eq('categoria', PRESTAMO_CAT_PERDIDA);
+  const msg = p.estado === 'Perdonado'
+    ? `¿Reabrir lo que le debes a ${p.persona}? Volverá a la lista de Lo que debo.`
+    : `¿Reabrir el préstamo de ${p.persona}? Se quitará el egreso de ${money(p.monto_perdido)} que se registró al darlo por perdido.`;
+  showConfirmModal(msg, async () => {
+    if (p.estado === 'Perdido') await sb.from('transacciones').delete().eq('prestamo_id', id).eq('categoria', PRESTAMO_CAT_PERDIDA);
     const { error } = await sb.from('prestamos').update({ estado: 'Activo', monto_perdido: 0, fecha_perdido: null }).eq('id', id);
     if (error) { showNotifyModal('Error al reabrir: ' + error.message, 'Error', 'error'); return; }
     Promise.all([loadPrestamos(), loadMonthTransactions()]);
-    showNotifyModal('Préstamo reabierto.', 'Listo');
+    showNotifyModal('Reabierto.', 'Listo');
   }, 'Reabrir');
 }
 
@@ -2617,17 +2710,467 @@ function eliminarPrestamo(id = '') {
   const p = prestamosCache.find(x => x.id === id);
   if (!p) return;
   const n = prestamosMovs.filter(t => t.prestamo_id === id).length;
-  const msg = n
-    ? `¿Eliminar el préstamo a ${p.persona}? También se borrarán sus ${n} movimiento(s) (préstamo, abonos o pérdida) y los saldos de tus cuentas volverán a como estaban.`
-    : `¿Eliminar el préstamo a ${p.persona}?`;
+  const debo = p.sentido === 'Debo';
+  const msg = debo
+    ? (n
+      ? `¿Eliminar lo que le debes a ${p.persona}? También se borrarán tus ${n} pago(s) y los saldos de tus cuentas volverán a como estaban.`
+      : `¿Eliminar lo que le debes a ${p.persona}?`)
+    : n
+      ? `¿Eliminar el préstamo a ${p.persona}? También se borrarán sus ${n} movimiento(s) (préstamo, abonos o pérdida) y los saldos de tus cuentas volverán a como estaban.`
+      : `¿Eliminar el préstamo a ${p.persona}?`;
   showConfirmModal(msg, async () => {
     if (n) await sb.from('transacciones').delete().eq('prestamo_id', id);
     const { error } = await sb.from('prestamos').delete().eq('id', id);
     if (error) { showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error'); return; }
     closeModal('prestamo-modal');
     Promise.all([loadPrestamos(), loadMonthTransactions()]);
-    showNotifyModal('Préstamo eliminado.', 'Listo');
-  }, 'Eliminar préstamo');
+    showNotifyModal('Eliminado.', 'Listo');
+  }, debo ? 'Eliminar' : 'Eliminar préstamo');
+}
+
+// ============================================================================
+// MÓDULO: GASTOS ENTRE AMIGOS (DIVIDIR UN GASTO) Y LO QUE DEBO
+// "Yo pagué": tu parte es egreso; la de cada amigo va a Lo que me deben.
+// "Pagó un amigo": tu parte va a Lo que debo y es egreso recién cuando le pagas.
+// ============================================================================
+function renderLoQueDebo(lista) {
+  const cont = document.getElementById('debo-list');
+  const resumen = document.getElementById('debo-resumen');
+  if (!cont) return;
+  const total = lista.reduce((a, p) => a + p.k.falta, 0);
+  const vencidos = lista.filter(p => p.k.vencido).length;
+  if (resumen) resumen.innerHTML = lista.length
+    ? `Debes ${moneyH(total)} · ${new Set(lista.map(p => p.persona.trim().toLowerCase())).size} persona(s)${vencidos ? ` · <span class="text-rose-400">${vencidos} vencido(s)</span>` : ''}`
+    : '';
+  cont.innerHTML = lista.length ? lista.map(p => {
+    const k = p.k;
+    const estado = k.vencido
+      ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Vencido</span>`
+      : p.fecha_limite
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300">Hasta ${formatFechaCorta(p.fecha_limite)}</span>`
+        : '';
+    const pagos = k.abonos.slice(0, 3).map(a => `
+      <div class="flex justify-between text-[11px] text-slate-400">
+        <span>${formatFechaCorta(a.fecha)} · ${escapeHtml(a.cuenta_id ? getCuentaNombre(a.cuenta_id) : 'sin cuenta')}</span>
+        <span class="fv-amount text-rose-400">- ${money(a.monto)}</span>
+      </div>`).join('');
+    return `
+      <div class="fv-card p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-white truncate">${escapeHtml(p.persona)} ${estado}</p>
+            <p class="text-[11px] text-slate-400 truncate">Pagó por ti el ${formatFechaCorta(p.fecha)}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}</p>
+            ${p.categoria ? `<p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.categoria)}</p>` : ''}
+          </div>
+          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+        </div>
+        <div class="flex items-end justify-between gap-2">
+          <div>
+            <p class="text-[11px] text-slate-400">Falta pagar</p>
+            <p class="text-xl font-bold text-rose-400">${moneyH(k.falta)}</p>
+          </div>
+          <p class="text-[11px] text-slate-400 text-right">Pagado ${moneyH(k.cobrado)}<br>de ${moneyH(k.monto)}</p>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${k.pct}%"></div></div>
+        ${pagos ? `<div class="space-y-1">${pagos}</div>` : ''}
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="openAbonoModal('${p.id}')" class="py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30 hover:bg-emerald-500/25">Pagar</button>
+          <button type="button" onclick="perdonarDeuda('${p.id}')" class="py-2 rounded-lg bg-violet-500/10 text-violet-300 text-xs font-semibold border border-violet-500/30 hover:bg-violet-500/20">Me lo perdonó</button>
+        </div>
+      </div>`;
+  }).join('') : '<p class="text-xs text-slate-400 py-4 text-center col-span-full">No le debes a nadie. Cuando un amigo pague por ti, usa "➗ Dividir gasto".</p>';
+}
+
+function perdonarDeuda(id) {
+  const p = prestamosCache.find(x => x.id === id);
+  if (!p) return;
+  const k = calcPrestamo(p);
+  showConfirmModal(
+    `¿${p.persona} te perdonó lo que falta (${money(k.falta)})? Se cerrará sin registrar gasto ni mover tus cuentas.`,
+    async () => {
+      const { error } = await sb.from('prestamos').update({ estado: 'Perdonado' }).eq('id', id);
+      if (error) { showNotifyModal('Error al guardar: ' + error.message, 'Error', 'error'); return; }
+      loadPrestamos();
+      showNotifyModal('Listo, ya no aparece en Lo que debo.', 'Listo');
+    },
+    'Sí, me lo perdonó'
+  );
+}
+
+let gcAmigos = [];   // filas de amigos del modal "Dividir gasto": { nombre, monto }
+
+function openDividirModal() {
+  document.getElementById('gc-form').reset();
+  gcAmigos = [{ nombre: '', monto: '' }];
+  document.getElementById('gc-fecha').value = getLocalTodayISO();
+  document.getElementById('gc-personas').value = 2;
+  delete document.getElementById('gc-mi-parte').dataset.manual;
+  const clasif = document.getElementById('gc-clasificacion');
+  clasif.innerHTML = Object.keys(CATALOGO_MOVIMIENTOS.Egreso).filter(c => c !== 'Cuota Deuda')
+    .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  clasif.value = 'Gasto Hormiga';
+  gcClasifChange();
+  document.getElementById('gc-categoria').value = 'Antojos / Delivery menor';
+  fillCuentaSelect('gc-cuenta', { allowNone: true });
+  gcSetPagador('yo');
+  openModal('gc-modal');
+}
+
+function gcClasifChange() {
+  const c = document.getElementById('gc-clasificacion').value;
+  document.getElementById('gc-categoria').innerHTML = (CATALOGO_MOVIMIENTOS.Egreso[c] || [])
+    .map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
+}
+
+function gcSetPagador(quien) {
+  document.getElementById('gc-pagador').value = quien;
+  const yo = quien === 'yo';
+  document.querySelectorAll('[data-gc-pagador]').forEach(b => {
+    const activo = b.dataset.gcPagador === quien;
+    b.classList.toggle('bg-blue-600', activo);
+    b.classList.toggle('text-white', activo);
+    b.classList.toggle('fv-btn-secondary', !activo);
+  });
+  document.getElementById('gc-yo-wrap').classList.toggle('hidden', !yo);
+  document.getElementById('gc-amigo-wrap').classList.toggle('hidden', yo);
+  document.getElementById('gc-amigo-nombre').required = !yo;
+  if (yo) gcRenderAmigos();
+  gcActualizar();
+}
+
+function gcRenderAmigos() {
+  document.getElementById('gc-amigos').innerHTML = gcAmigos.map((a, i) => `
+    <div class="flex gap-2 items-center">
+      <div class="flex-1 min-w-0"><input type="text" maxlength="40" placeholder="Nombre" value="${escapeHtml(a.nombre)}" oninput="stripEmojis(this); gcAmigos[${i}].nombre = this.value" class="fv-input" /></div>
+      <div class="w-28 shrink-0"><input type="number" min="0" step="0.01" placeholder="0.00" value="${a.monto}" oninput="gcAmigos[${i}].monto = this.value; gcActualizar()" class="fv-input" /></div>
+      <button type="button" onclick="gcQuitarAmigo(${i})" title="Quitar" class="p-2 text-slate-400 hover:text-rose-300 ${gcAmigos.length < 2 ? 'invisible' : ''}">✕</button>
+    </div>`).join('');
+}
+
+function gcAgregarAmigo() {
+  gcAmigos.push({ nombre: '', monto: '' });
+  gcRenderAmigos();
+  gcActualizar();
+}
+
+function gcQuitarAmigo(i) {
+  gcAmigos.splice(i, 1);
+  gcRenderAmigos();
+  gcActualizar();
+}
+
+// Reparte el total en partes iguales (contándote si marcaste "Yo también consumí").
+function gcPartesIguales() {
+  const total = parseFloat(document.getElementById('gc-total').value) || 0;
+  const conmigo = document.getElementById('gc-incluirme').checked;
+  const n = gcAmigos.length + (conmigo ? 1 : 0);
+  if (!(total > 0) || !n) return;
+  const parte = Math.floor((total / n) * 100) / 100;
+  gcAmigos.forEach(a => { a.monto = parte.toFixed(2); });
+  if (!conmigo) gcAmigos[gcAmigos.length - 1].monto = (total - parte * (n - 1)).toFixed(2);
+  gcRenderAmigos();
+  gcActualizar();
+}
+
+function gcMiParte() {
+  const total = parseFloat(document.getElementById('gc-total').value) || 0;
+  if (document.getElementById('gc-pagador').value === 'yo') {
+    const amigos = gcAmigos.reduce((a, x) => a + (parseFloat(x.monto) || 0), 0);
+    return Math.round((total - amigos) * 100) / 100;
+  }
+  const manual = parseFloat(document.getElementById('gc-mi-parte').value);
+  return manual >= 0 ? manual : 0;
+}
+
+function gcActualizar() {
+  const total = parseFloat(document.getElementById('gc-total').value) || 0;
+  if (document.getElementById('gc-pagador').value === 'amigo') {
+    const n = Math.max(1, parseInt(document.getElementById('gc-personas').value, 10) || 1);
+    const input = document.getElementById('gc-mi-parte');
+    if (!input.dataset.manual) input.value = total > 0 ? (Math.round((total / n) * 100) / 100).toFixed(2) : '';
+    return;
+  }
+  const mi = gcMiParte();
+  const el = document.getElementById('gc-mi-parte-yo');
+  el.textContent = money(Math.max(0, mi));
+  el.classList.toggle('text-rose-400', mi < -0.005);
+  document.getElementById('gc-aviso').textContent = mi < -0.005 ? 'Las partes de tus amigos suman más que el total.' : '';
+}
+
+document.getElementById('gc-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const yo = document.getElementById('gc-pagador').value === 'yo';
+  const descripcion = document.getElementById('gc-descripcion').value.trim();
+  const total = parseFloat(document.getElementById('gc-total').value);
+  const fecha = document.getElementById('gc-fecha').value;
+  const clasificacion = document.getElementById('gc-clasificacion').value;
+  const categoria = document.getElementById('gc-categoria').value;
+  const grupo_id = (crypto.randomUUID && crypto.randomUUID()) || null;
+  const miParte = gcMiParte();
+  if (!(total > 0)) { showNotifyModal('Escribe el total del gasto.', 'Revisa el total', 'error'); return; }
+
+  if (!yo) {
+    const persona = document.getElementById('gc-amigo-nombre').value.trim();
+    const fecha_limite = document.getElementById('gc-limite').value || null;
+    if (!(miParte > 0) || miParte > total + 0.005) {
+      showNotifyModal('Tu parte debe ser mayor a cero y no mayor al total.', 'Revisa tu parte', 'error');
+      return;
+    }
+    const { error } = await sb.from('prestamos').insert([{
+      persona, monto: miParte, fecha, fecha_limite, nota: descripcion, cuenta_id: null,
+      sentido: 'Debo', clasificacion, categoria, grupo_id
+    }]);
+    if (error) {
+      const falta = /sentido|grupo_id|column/i.test(error.message);
+      showNotifyModal(falta ? 'Falta correr el script 12_gastos_entre_amigos.sql en Supabase.' : 'Error al guardar: ' + error.message, 'Error', 'error');
+      return;
+    }
+    closeModal('gc-modal');
+    loadPrestamos();
+    showNotifyModal(`Anotado en Lo que debo: le debes ${money(miParte)} a ${persona}. Contará como gasto cuando le pagues.`, 'Listo');
+    return;
+  }
+
+  const amigos = gcAmigos
+    .map(a => ({ nombre: a.nombre.trim(), monto: Math.round((parseFloat(a.monto) || 0) * 100) / 100 }))
+    .filter(a => a.nombre || a.monto > 0);
+  if (!amigos.length || amigos.some(a => !a.nombre || !(a.monto > 0))) {
+    showNotifyModal('Cada amigo necesita nombre y un monto mayor a cero.', 'Revisa los amigos', 'error');
+    return;
+  }
+  if (miParte < -0.005) { showNotifyModal('Las partes de tus amigos suman más que el total.', 'Revisa los montos', 'error'); return; }
+  const cuentaId = document.getElementById('gc-cuenta').value;
+  if (cuentaId) {
+    const err = validarSaldo(cuentaId, total);
+    if (err) { showNotifyModal(err, 'Saldo insuficiente', 'error'); return; }
+  }
+  const presAntes = snapshotPresupuestos();
+  const medio_pago = cuentaId ? getCuentaNombre(cuentaId) : 'Sin cuenta';
+
+  // 1) Préstamos de cada amigo (sentido MeDeben)
+  const { data: prestamos, error } = await sb.from('prestamos').insert(amigos.map(a => ({
+    persona: a.nombre, monto: a.monto, fecha, nota: descripcion, cuenta_id: cuentaId || null,
+    sentido: 'MeDeben', grupo_id
+  }))).select();
+  if (error) {
+    const falta = /sentido|grupo_id|column/i.test(error.message);
+    showNotifyModal(falta ? 'Falta correr el script 12_gastos_entre_amigos.sql en Supabase.' : 'Error al guardar: ' + error.message, 'Error', 'error');
+    return;
+  }
+  // 2) Movimientos: tu parte como egreso y la salida de cada parte prestada
+  const txs = [];
+  if (miParte > 0.005) txs.push({
+    ...prestamoTxBase(fecha),
+    tipo: 'Egreso', clasificacion, categoria, aplicar_presupuesto: true,
+    monto: miParte, medio_pago, cuenta_id: cuentaId || null, cuenta_destino_id: null,
+    grupo_id, nota: `${descripcion} · mi parte (compartido)`
+  });
+  if (cuentaId) prestamos.forEach(p => txs.push({
+    ...prestamoTxBase(fecha),
+    categoria: PRESTAMO_CAT_SALIDA,
+    monto: Number(p.monto), medio_pago, cuenta_id: cuentaId, cuenta_destino_id: null,
+    prestamo_id: p.id, grupo_id, nota: `${descripcion} · parte de ${p.persona}`
+  }));
+  if (txs.length) {
+    const { error: errTx } = await sb.from('transacciones').insert(txs);
+    if (errTx) {
+      await sb.from('prestamos').delete().in('id', prestamos.map(p => p.id));
+      showNotifyModal('Error al registrar los movimientos: ' + errTx.message, 'Error', 'error');
+      return;
+    }
+  }
+  closeModal('gc-modal');
+  Promise.all([loadPrestamos(), loadMonthTransactions()]);
+  showNotifyModal(`Gasto dividido. Tu parte (${money(Math.max(0, miParte))}) cuenta como gasto y lo de tus amigos quedó en Lo que me deben.` + avisoPresupuestos(presAntes), 'Listo');
+});
+
+// ============================================================================
+// MÓDULO: RESUMEN DEL MES PARA COMPARTIR (IMAGEN PNG)
+// Se dibuja en un <canvas> en el navegador; no se sube a ningún servidor.
+// ============================================================================
+let rsBlob = null;
+
+function openResumenCompartir() {
+  document.getElementById('rs-montos').checked = !document.documentElement.classList.contains('fv-hide-amounts');
+  openModal('rs-modal');
+  dibujarResumenCompartir();
+}
+
+function rsDatos() {
+  const mes = document.getElementById('month-selector').value;
+  const ing = monthTransactions.filter(t => t.tipo === 'Ingreso').reduce((a, t) => a + (Number(t.monto) || 0), 0);
+  const egrTx = monthTransactions.filter(t => t.tipo === 'Egreso');
+  const egr = egrTx.reduce((a, t) => a + (Number(t.monto) || 0), 0);
+  const porCat = {};
+  egrTx.forEach(t => { porCat[t.categoria] = (porCat[t.categoria] || 0) + (Number(t.monto) || 0); });
+  const top = Object.entries(porCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const hormiga = egrTx.filter(t => t.clasificacion === 'Gasto Hormiga').reduce((a, t) => a + (Number(t.monto) || 0), 0);
+  const [y, m] = mes.split('-').map(Number);
+  const hoy = new Date();
+  const esMesActual = hoy.getFullYear() === y && hoy.getMonth() + 1 === m;
+  const dias = esMesActual ? hoy.getDate() : new Date(y, m, 0).getDate();
+  const porDia = {};
+  egrTx.forEach(t => { porDia[t.fecha] = (porDia[t.fecha] || 0) + (Number(t.monto) || 0); });
+  const diaMax = Object.entries(porDia).sort((a, b) => b[1] - a[1])[0];
+  return {
+    mes, y, m, ing, egr, top, hormiga, diaMax,
+    balance: ing - egr,
+    pctAhorro: ing > 0 ? ((ing - egr) / ing) * 100 : null,
+    promDia: dias ? egr / dias : 0,
+    nMov: monthTransactions.filter(t => t.tipo !== 'Transferencia').length,
+    prevEgr: prevMonthTotals.ym === prevYM(mes) ? prevMonthTotals.egresos : 0,
+    prevIng: prevMonthTotals.ym === prevYM(mes) ? prevMonthTotals.ingresos : 0
+  };
+}
+
+function rsRect(ctx, x, y, w, h, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function rsCorta(ctx, texto, ancho) {
+  if (ctx.measureText(texto).width <= ancho) return texto;
+  while (texto.length > 1 && ctx.measureText(texto + '…').width > ancho) texto = texto.slice(0, -1);
+  return texto + '…';
+}
+
+async function dibujarResumenCompartir() {
+  const canvas = document.getElementById('rs-canvas');
+  if (!canvas) return;
+  try { await document.fonts.ready; } catch (_) { /* sin fuentes web: usa la del sistema */ }
+  const ctx = canvas.getContext('2d');
+  const W = 1080, H = 1350, P = 64;
+  canvas.width = W; canvas.height = H;
+  const d = rsDatos();
+  const montos = document.getElementById('rs-montos').checked;
+  const fam = "Poppins, 'Segoe UI', Arial, sans-serif";
+  const f = (peso, tam) => `${peso} ${tam}px ${fam}`;
+  const M = n => montos ? money(n) : `${FV_SIMBOLO} •••`;
+  const AZUL = '#2563EB', TINTA = '#0F172A', GRIS = '#64748B', CARD = '#E6F0FC', VERDE = '#059669', ROJO = '#E11D48';
+
+  // Fondo
+  ctx.fillStyle = '#F5F8FD';
+  ctx.fillRect(0, 0, W, H);
+  rsRect(ctx, 0, 0, W, 300, 0, AZUL);
+
+  // Encabezado
+  rsRect(ctx, P, 60, 84, 84, 20, '#FFFFFF');
+  ctx.fillStyle = AZUL; ctx.font = f(700, 38); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('FV', P + 42, 104);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#FFFFFF';
+  ctx.font = f(700, 40); ctx.fillText('FinVault', P + 108, 88);
+  ctx.font = f(400, 26); ctx.fillStyle = '#DBEAFE'; ctx.fillText(t('Mi resumen del mes'), P + 108, 126);
+  const nombreMes = new Date(d.y, d.m - 1, 1).toLocaleDateString(FV_LOCALE, { month: 'long', year: 'numeric' });
+  ctx.font = f(700, 60); ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1), P, 222);
+
+  // Tarjeta de balance
+  let y = 270;
+  rsRect(ctx, P, y, W - 2 * P, 210, 28, '#FFFFFF');
+  ctx.font = f(500, 26); ctx.fillStyle = GRIS; ctx.fillText(t('Balance del mes'), P + 36, y + 52);
+  ctx.font = f(700, 64); ctx.fillStyle = d.balance >= 0 ? TINTA : ROJO;
+  ctx.fillText(M(d.balance), P + 36, y + 122);
+  if (d.pctAhorro !== null) {
+    const txt = d.pctAhorro >= 0
+      ? t('Ahorré el {pct}% de mis ingresos', { pct: d.pctAhorro.toFixed(0) })
+      : t('Gasté {pct}% más de lo que ingresó', { pct: Math.abs(d.pctAhorro).toFixed(0) });
+    ctx.font = f(600, 26); ctx.fillStyle = d.pctAhorro >= 0 ? VERDE : ROJO;
+    ctx.fillText(txt, P + 36, y + 172);
+  }
+
+  // Ingresos y gastos
+  y += 240;
+  const colW = (W - 2 * P - 24) / 2;
+  [[t('Ingresos'), d.ing, d.prevIng, true, VERDE], [t('Gastos'), d.egr, d.prevEgr, false, ROJO]].forEach(([tit, val, prev, subirBueno, color], i) => {
+    const x = P + i * (colW + 24);
+    rsRect(ctx, x, y, colW, 170, 24, CARD);
+    ctx.font = f(500, 24); ctx.fillStyle = GRIS; ctx.fillText(tit, x + 28, y + 46);
+    ctx.font = f(700, 42); ctx.fillStyle = color; ctx.fillText(rsCorta(ctx, M(val), colW - 56), x + 28, y + 100);
+    if (prev > 0) {
+      const cambio = ((val - prev) / prev) * 100;
+      const sube = cambio > 0;
+      const igual = Math.abs(cambio) < 0.5;
+      ctx.font = f(500, 22);
+      ctx.fillStyle = igual ? GRIS : (sube === subirBueno ? VERDE : ROJO);
+      ctx.fillText(igual ? t('Igual que el mes anterior') : t('{signo} {pct}% vs mes anterior', { signo: sube ? '▲' : '▼', pct: Math.abs(cambio).toFixed(0) }), x + 28, y + 142);
+    }
+  });
+
+  // En qué gasté
+  y += 200;
+  const altoTop = 86 + Math.max(1, d.top.length) * 64;
+  rsRect(ctx, P, y, W - 2 * P, altoTop, 28, '#FFFFFF');
+  ctx.font = f(700, 30); ctx.fillStyle = TINTA; ctx.fillText(t('En qué gasté'), P + 36, y + 56);
+  if (!d.top.length) {
+    ctx.font = f(400, 24); ctx.fillStyle = GRIS; ctx.fillText(t('Sin gastos este mes'), P + 36, y + 120);
+  }
+  const colores = ['#2563EB', '#7C3AED', '#0891B2', '#F59E0B', '#10B981'];
+  d.top.forEach(([cat, val], i) => {
+    const yy = y + 96 + i * 64;
+    const pct = d.egr ? (val / d.egr) * 100 : 0;
+    ctx.font = f(500, 24); ctx.fillStyle = TINTA;
+    ctx.fillText(rsCorta(ctx, t(cat), 520), P + 36, yy);
+    ctx.textAlign = 'right'; ctx.fillStyle = GRIS;
+    ctx.fillText(montos ? `${money(val)} · ${pct.toFixed(0)}%` : `${pct.toFixed(0)}%`, W - P - 36, yy);
+    ctx.textAlign = 'left';
+    const bw = W - 2 * P - 72;
+    rsRect(ctx, P + 36, yy + 16, bw, 14, 7, '#EEF2F7');
+    rsRect(ctx, P + 36, yy + 16, Math.max(14, bw * pct / 100), 14, 7, colores[i]);
+  });
+
+  // Datos rápidos
+  y += altoTop + 30;
+  const datos = [
+    [t('Promedio diario'), M(d.promDia)],
+    [t('Gasto hormiga'), M(d.hormiga)],
+    [t('Movimientos'), String(d.nMov)],
+    [t('Día de más gasto'), d.diaMax ? formatFechaCorta(d.diaMax[0]) : '—']
+  ];
+  const cw = (W - 2 * P - 3 * 16) / 4;
+  datos.forEach(([tit, val], i) => {
+    const x = P + i * (cw + 16);
+    rsRect(ctx, x, y, cw, 116, 22, CARD);
+    ctx.font = f(500, 19); ctx.fillStyle = GRIS; ctx.fillText(rsCorta(ctx, tit, cw - 32), x + 20, y + 40);
+    ctx.font = f(700, 28); ctx.fillStyle = TINTA; ctx.fillText(rsCorta(ctx, val, cw - 32), x + 20, y + 84);
+  });
+
+  // Pie
+  ctx.font = f(400, 22); ctx.fillStyle = GRIS; ctx.textAlign = 'center';
+  ctx.fillText(t('Hecho con FinVault'), W / 2, H - 38);
+  ctx.textAlign = 'left';
+
+  rsBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+}
+
+function rsNombreArchivo() {
+  return `finvault-resumen-${document.getElementById('month-selector').value}.png`;
+}
+
+function descargarResumen() {
+  if (!rsBlob) return;
+  const url = URL.createObjectURL(rsBlob);
+  const a = document.createElement('a');
+  a.href = url; a.download = rsNombreArchivo();
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function compartirResumen() {
+  if (!rsBlob) return;
+  const file = new File([rsBlob], rsNombreArchivo(), { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: t('Mi resumen del mes') }); } catch (_) { /* cancelado */ }
+    return;
+  }
+  descargarResumen();
+  showNotifyModal('Tu navegador no permite compartir directo. Se descargó la imagen para que la envíes.', 'Imagen descargada');
 }
 
 // ============================================================================
@@ -2931,10 +3474,10 @@ async function loadGarantias() {
         </div>
         <div class="flex items-center gap-3 pt-1 border-t border-slate-700/50 text-xs">
           ${g.boleta_url
-            ? `<a href="${g.boleta_url}" target="_blank" class="text-emerald-400 hover:underline">📄 Ver Boleta</a>`
+            ? linkComprobante(g.boleta_url, '📄 Ver Boleta', 'text-emerald-400 hover:underline')
             : '<span class="text-slate-500">Sin boleta</span>'}
           ${g.garantia_url
-            ? `<a href="${g.garantia_url}" target="_blank" class="text-blue-400 hover:underline">🛡️ Ver Garantía</a>`
+            ? linkComprobante(g.garantia_url, '🛡️ Ver Garantía', 'text-blue-400 hover:underline')
             : '<span class="text-slate-500">Sin garantía adjunta</span>'}
         </div>
       </div>
@@ -3163,6 +3706,7 @@ document.getElementById('force-pass-form')?.addEventListener('submit', async (e)
 
     closeModal('force-pass-modal');
     stopSessionTracking();
+    detenerTiempoReal();
     await sb.auth.signOut();
     currentUserProfile = null;
     await checkSession();
@@ -3638,3 +4182,430 @@ function toggleHideAmounts() {
 applyTheme(temaEfectivo());
 if (document.getElementById('pref-tema')) document.getElementById('pref-tema').value = getThemePref();
 applyHideAmounts(localStorage.getItem('fv-hide-amounts') === '1');
+
+// ============================================================================
+// AVISO SIN CONEXIÓN
+// ============================================================================
+function actualizarAvisoConexion() {
+  let aviso = document.getElementById('fv-offline');
+  if (navigator.onLine) { aviso?.remove(); return; }
+  if (aviso) return;
+  aviso = document.createElement('div');
+  aviso.id = 'fv-offline';
+  aviso.setAttribute('role', 'status');
+  aviso.className = 'fixed bottom-3 left-1/2 -translate-x-1/2 z-[9998] px-4 py-2 rounded-full text-xs font-medium shadow-lg bg-amber-500 text-slate-900';
+  aviso.textContent = 'Sin conexión: puedes ver la app, pero los cambios no se guardarán hasta que vuelva internet.';
+  document.body.appendChild(aviso);
+}
+window.addEventListener('online', () => { actualizarAvisoConexion(); if (typeof checkSession === 'function') checkSession(); });
+window.addEventListener('offline', actualizarAvisoConexion);
+document.addEventListener('DOMContentLoaded', actualizarAvisoConexion);
+
+// ============================================================================
+// MÓDULO: CALENDARIO DE GASTOS
+// ============================================================================
+let calDiaSeleccionado = null;
+
+// Pagos programados del mes (recurrentes sin pagar, cuotas de deudas y pago de tarjetas)
+function calPagosProgramados(ym) {
+  const items = [];
+  const pagados = new Set(monthTransactions.filter(t => t.recurrente_id).map(t => t.recurrente_id));
+  recurrentesCache.filter(r => r.tipo !== 'Ingreso').forEach(r => {
+    const inicio = (r.fecha_vencimiento || '').slice(0, 7);
+    if (!inicio || ym < inicio || pagados.has(r.id)) return;
+    const fecha = projectDateToMonth(r.fecha_vencimiento, ym);
+    if (fecha) items.push({ fecha, nombre: r.nombre, tipo: 'Recurrente', monto: Number(r.monto_estimado) || 0 });
+  });
+  deudasCache.filter(d => d.estado !== 'Pagada' && (d.fecha_vencimiento || '').slice(0, 7) === ym).forEach(d => {
+    items.push({ fecha: d.fecha_vencimiento, nombre: d.nombre, tipo: 'Cuota', monto: Number(d.monto_mensual) || 0 });
+  });
+  cuentasCache.filter(c => c.activa && c.tipo === 'Crédito').forEach(c => {
+    const est = cuentasEstado[c.id];
+    if (est?.ciclo?.pago && est.porPagar > 0 && est.ciclo.pago.slice(0, 7) === ym) {
+      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: est.porPagar });
+    }
+  });
+  return items;
+}
+
+function renderCalendario() {
+  const grid = document.getElementById('cal-grid');
+  if (!grid) return;
+  const ym = document.getElementById('month-selector')?.value;
+  if (!ym) return;
+  const [y, m] = ym.split('-').map(Number);
+  const diasMes = new Date(y, m, 0).getDate();
+  const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // lunes = 0
+  const hoyISO = getLocalTodayISO();
+
+  // Totales por día
+  const porDia = {};
+  for (let d = 1; d <= diasMes; d++) porDia[d] = { egreso: 0, ingreso: 0, movs: [], pagos: [] };
+  monthTransactions.forEach(tx => {
+    const d = Number((tx.fecha || '').slice(8, 10));
+    if (!porDia[d] || (tx.fecha || '').slice(0, 7) !== ym) return;
+    const monto = Number(tx.monto) || 0;
+    if (tx.tipo === 'Egreso') porDia[d].egreso += monto;
+    if (tx.tipo === 'Ingreso') porDia[d].ingreso += monto;
+    porDia[d].movs.push(tx);
+  });
+  calPagosProgramados(ym).forEach(p => {
+    const d = Number(p.fecha.slice(8, 10));
+    if (porDia[d]) porDia[d].pagos.push(p);
+  });
+
+  // Encabezado de días (lunes a domingo, en el idioma elegido)
+  const semana = document.getElementById('cal-semana');
+  if (semana) {
+    semana.innerHTML = Array.from({ length: 7 }, (_, i) => {
+      const nombre = new Date(2024, 0, 1 + i).toLocaleDateString(FV_LOCALE, { weekday: 'short' }).replace('.', '');
+      return `<div class="text-center text-[10px] sm:text-[11px] font-medium text-slate-400 uppercase">${escapeHtml(nombre)}</div>`;
+    }).join('');
+  }
+
+  const maxEgreso = Math.max(0, ...Object.values(porDia).map(x => x.egreso));
+  if (!calDiaSeleccionado || calDiaSeleccionado.slice(0, 7) !== ym) {
+    calDiaSeleccionado = hoyISO.slice(0, 7) === ym ? hoyISO : `${ym}-01`;
+  }
+
+  let html = '';
+  for (let i = 0; i < offset; i++) html += '<div></div>';
+  for (let d = 1; d <= diasMes; d++) {
+    const iso = `${ym}-${String(d).padStart(2, '0')}`;
+    const info = porDia[d];
+    const ratio = maxEgreso > 0 ? info.egreso / maxEgreso : 0;
+    const fondo = info.egreso > 0 ? `background:rgba(244,63,94,${(0.08 + 0.32 * ratio).toFixed(2)})` : '';
+    const esHoy = iso === hoyISO;
+    const sel = iso === calDiaSeleccionado;
+    const marcas = (info.pagos.length ? '<span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span>' : '') +
+                   (info.ingreso > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>' : '');
+    html += `
+      <button type="button" onclick="calSeleccionarDia('${iso}')" style="${fondo}"
+        class="cal-dia relative min-h-[52px] sm:min-h-[68px] rounded-lg border ${sel ? 'border-blue-500 ring-1 ring-blue-500' : 'border-slate-700/60'} p-1 sm:p-1.5 text-left flex flex-col justify-between hover:border-blue-400 transition">
+        <span class="text-[11px] sm:text-xs font-semibold ${esHoy ? 'text-blue-400' : 'text-white'}">${d}${esHoy ? ' •' : ''}</span>
+        <span class="hidden sm:block text-[10px] font-semibold text-rose-400 truncate">${info.egreso > 0 ? moneyH(info.egreso) : ''}</span>
+        <span class="flex gap-1 h-1.5">${marcas}</span>
+      </button>`;
+  }
+  grid.innerHTML = html;
+
+  // Indicadores del mes
+  const dias = Object.entries(porDia);
+  const totalEgreso = dias.reduce((a, [, x]) => a + x.egreso, 0);
+  const diasConGasto = dias.filter(([, x]) => x.egreso > 0);
+  const top = diasConGasto.sort((a, b) => b[1].egreso - a[1].egreso)[0];
+  const ultimoDiaContado = hoyISO.slice(0, 7) === ym ? Number(hoyISO.slice(8, 10)) : (ym < hoyISO.slice(0, 7) ? diasMes : 0);
+  const diasSinGasto = dias.filter(([d, x]) => Number(d) <= ultimoDiaContado && x.egreso === 0).length;
+  const pendientes = calPagosProgramados(ym);
+  const totalPend = pendientes.reduce((a, p) => a + p.monto, 0);
+  const kpi = (titulo, valor, sub = '') => `
+    <div class="fv-card p-3 sm:p-4">
+      <p class="text-[11px] text-slate-400">${titulo}</p>
+      <p class="text-base sm:text-lg font-bold text-white mt-0.5">${valor}</p>
+      ${sub ? `<p class="text-[11px] text-slate-400 mt-0.5">${sub}</p>` : ''}
+    </div>`;
+  const kpis = document.getElementById('cal-kpis');
+  if (kpis) kpis.innerHTML =
+    kpi('Gastado en el mes', moneyH(totalEgreso), `${diasConGasto.length} día(s) con gastos`) +
+    kpi('Día de más gasto', top ? formatFechaCorta(`${ym}-${String(top[0]).padStart(2, '0')}`) : '—', top ? moneyH(top[1].egreso) : '') +
+    kpi('Días sin gastar', String(diasSinGasto), ultimoDiaContado ? `de ${ultimoDiaContado} día(s)` : '') +
+    kpi('Pagos programados', moneyH(totalPend), `${pendientes.length} pago(s) en el mes`);
+
+  renderCalendarioDia(porDia);
+}
+
+function calSeleccionarDia(iso) {
+  calDiaSeleccionado = iso;
+  renderCalendario();
+}
+
+function renderCalendarioDia(porDia) {
+  const iso = calDiaSeleccionado;
+  const info = porDia[Number(iso.slice(8, 10))] || { egreso: 0, ingreso: 0, movs: [], pagos: [] };
+  const titulo = document.getElementById('cal-dia-titulo');
+  const total = document.getElementById('cal-dia-total');
+  const lista = document.getElementById('cal-dia-lista');
+  if (titulo) {
+    const f = new Date(iso + 'T00:00:00').toLocaleDateString(FV_LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+    titulo.textContent = f.charAt(0).toUpperCase() + f.slice(1);
+    titulo.setAttribute('data-no-i18n', '');
+  }
+  if (total) {
+    const partes = [];
+    if (info.egreso > 0) partes.push(`Gastos: ${moneyH(info.egreso)}`);
+    if (info.ingreso > 0) partes.push(`Ingresos: ${moneyH(info.ingreso)}`);
+    total.innerHTML = partes.join(' · ');
+  }
+  if (!lista) return;
+  const hoyISO = getLocalTodayISO();
+  const filasMov = info.movs.map(tx => {
+    const signo = tx.tipo === 'Ingreso' ? '+' : tx.tipo === 'Egreso' ? '-' : '⇄';
+    const color = tx.tipo === 'Ingreso' ? 'text-emerald-400' : tx.tipo === 'Egreso' ? 'text-rose-400' : 'text-violet-300';
+    return `
+      <div class="flex items-center justify-between gap-3 py-2">
+        <div class="min-w-0">
+          <p class="text-sm text-white truncate">${escapeHtml(tx.categoria)}</p>
+          <p class="text-[11px] text-slate-400 truncate">${escapeHtml(describeCuentaTx(tx))}${tx.nota ? ' · ' + escapeHtml(tx.nota) : ''}</p>
+        </div>
+        <span class="text-sm font-semibold ${color} shrink-0 whitespace-nowrap">${signo} ${moneyH(tx.monto)}</span>
+      </div>`;
+  });
+  const badge = { Recurrente: 'bg-blue-500/20 text-blue-300', Cuota: 'bg-amber-500/20 text-amber-300', Tarjeta: 'bg-violet-500/20 text-violet-300' };
+  const filasPago = info.pagos.map(p => `
+      <div class="flex items-center justify-between gap-3 py-2">
+        <div class="min-w-0 flex items-center gap-2">
+          <span class="text-sm text-white truncate">${escapeHtml(p.nombre)}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded-full ${badge[p.tipo]} shrink-0">${p.tipo}</span>
+          ${p.fecha < hoyISO ? '<span class="text-[10px] text-rose-400 shrink-0">Vencido</span>' : ''}
+        </div>
+        <span class="text-sm font-semibold text-white shrink-0 whitespace-nowrap">${moneyH(p.monto)}</span>
+      </div>`);
+  lista.innerHTML = (filasMov.length || filasPago.length)
+    ? (filasMov.join('') + (filasPago.length ? `<p class="text-[11px] font-semibold text-violet-300 pt-3 pb-1">Pagos programados</p>` + filasPago.join('') : ''))
+    : '<p class="text-xs text-slate-400 py-3 text-center">Sin movimientos este día.</p>';
+}
+
+// ============================================================================
+// TIEMPO REAL: lo que se registra en otro dispositivo aparece aquí al instante
+// (requiere el script 11_tiempo_real.sql; sin él, la app funciona igual que antes)
+// ============================================================================
+let fvCanalTiempoReal = null;
+let fvTiempoRealPendiente = new Set();
+let fvTiempoRealTimer = null;
+
+const FV_TABLAS_TIEMPO_REAL = ['transacciones', 'cuentas', 'conceptos_recurrentes', 'deudas_cuotas',
+  'presupuestos', 'metas', 'prestamos', 'garantias'];
+
+function iniciarTiempoReal() {
+  if (fvCanalTiempoReal || !currentUserProfile?.user_id || typeof sb.channel !== 'function') return;
+  const uid = currentUserProfile.user_id;
+  let canal = sb.channel('fv-cambios-' + uid);
+  FV_TABLAS_TIEMPO_REAL.forEach(tabla => {
+    // Altas y cambios: solo los propios. Los borrados no se pueden filtrar en Supabase
+    // (llega solo el id), así que se escuchan todos y se recarga lo propio.
+    ['INSERT', 'UPDATE'].forEach(evento => {
+      canal = canal.on('postgres_changes', { event: evento, schema: 'public', table: tabla, filter: `user_id=eq.${uid}` },
+        () => programarRecargaTiempoReal(tabla));
+    });
+    canal = canal.on('postgres_changes', { event: 'DELETE', schema: 'public', table: tabla },
+      () => programarRecargaTiempoReal(tabla));
+  });
+  fvCanalTiempoReal = canal.subscribe();
+}
+
+function detenerTiempoReal() {
+  if (fvCanalTiempoReal) {
+    try { sb.removeChannel(fvCanalTiempoReal); } catch (e) { /* sin conexión */ }
+  }
+  fvCanalTiempoReal = null;
+  fvTiempoRealPendiente.clear();
+  clearTimeout(fvTiempoRealTimer);
+}
+
+// Agrupa varios cambios seguidos en una sola recarga
+function programarRecargaTiempoReal(tabla) {
+  fvTiempoRealPendiente.add(tabla);
+  clearTimeout(fvTiempoRealTimer);
+  fvTiempoRealTimer = setTimeout(aplicarRecargaTiempoReal, 700);
+}
+
+async function aplicarRecargaTiempoReal() {
+  const t = new Set(fvTiempoRealPendiente);
+  fvTiempoRealPendiente.clear();
+  if (!currentUserProfile || currentUserProfile.rol === 'Superadmin') return;
+  const tareas = [];
+  if (t.has('presupuestos')) tareas.push(loadPresupuestos());
+  if (t.has('prestamos') || t.has('transacciones')) tareas.push(loadPrestamos());
+  if (t.has('conceptos_recurrentes')) tareas.push(loadRecurrentes());
+  if (t.has('deudas_cuotas') || t.has('transacciones')) tareas.push(loadDeudas());
+  if (t.has('garantias')) tareas.push(loadGarantias());
+  if (t.has('metas') || t.has('cuentas') || t.has('transacciones')) tareas.push(loadMetas());
+  await Promise.all(tareas);
+  // Movimientos, cuentas, resumen, métricas y calendario se recalculan juntos
+  if (t.has('transacciones') || t.has('cuentas') || t.has('conceptos_recurrentes') || t.has('deudas_cuotas')) {
+    await loadMonthTransactions();
+    renderProximosPagos();
+    renderCalendario();
+  }
+}
+
+// ============================================================================
+// BLOQUEO CON PIN (solo en este dispositivo)
+// ============================================================================
+let fvPinBuffer = '';
+let fvPinIntentos = 0;
+let fvOcultoDesde = null;
+const FV_PIN_MAX_INTENTOS = 5;
+
+function pinClave() {
+  const uid = currentUserProfile?.user_id;
+  return uid ? 'fv-pin-' + uid : null;
+}
+
+function getPinConf() {
+  const k = pinClave();
+  if (!k) return null;
+  try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+}
+
+async function hashPin(pin, sal) {
+  const texto = sal + ':' + pin;
+  if (window.crypto?.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  // Respaldo cuando el navegador no da crypto.subtle (p. ej. abrir por IP local sin https)
+  let h = 2166136261;
+  for (let i = 0; i < texto.length; i++) { h ^= texto.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return 'f' + (h >>> 0).toString(16);
+}
+
+function nuevaSal() {
+  const a = new Uint8Array(12);
+  crypto.getRandomValues(a);
+  return Array.from(a).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function openPinConfig() {
+  const conf = getPinConf();
+  document.getElementById('pin-config-form')?.reset();
+  document.getElementById('pin-config-error')?.classList.add('hidden');
+  document.getElementById('pin-actual-wrap')?.classList.toggle('hidden', !conf);
+  document.getElementById('pin-desactivar-btn')?.classList.toggle('hidden', !conf);
+  document.getElementById('pin-guardar-btn').textContent = conf ? 'Guardar' : 'Activar PIN';
+  document.getElementById('pin-nuevo-label').textContent = conf ? 'Nuevo PIN (opcional)' : 'Nuevo PIN';
+  document.getElementById('pin-tiempo').value = String(conf?.minutos ?? 1);
+  if (window.innerWidth < 768) toggleSidebar(false);
+  openModal('pin-config-modal');
+}
+
+function pinConfigError(msg) {
+  const el = document.getElementById('pin-config-error');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+document.getElementById('pin-config-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const conf = getPinConf();
+  const actual = document.getElementById('pin-actual').value.trim();
+  const nuevo = document.getElementById('pin-nuevo').value.trim();
+  const confirmar = document.getElementById('pin-confirmar').value.trim();
+  const minutos = Number(document.getElementById('pin-tiempo').value) || 0;
+
+  if (conf && (await hashPin(actual, conf.sal)) !== conf.hash) return pinConfigError('El PIN actual no es correcto.');
+  if (!conf || nuevo || confirmar) {
+    if (!/^\d{4}$/.test(nuevo)) return pinConfigError('El PIN debe tener exactamente 4 números.');
+    if (nuevo !== confirmar) return pinConfigError('Los PIN no coinciden.');
+  }
+  let datos = conf ? { ...conf, minutos } : null;
+  if (nuevo) {
+    const sal = nuevaSal();
+    datos = { sal, hash: await hashPin(nuevo, sal), minutos };
+  }
+  localStorage.setItem(pinClave(), JSON.stringify(datos));
+  closeModal('pin-config-modal');
+  showNotifyModal(conf ? 'Se guardaron los cambios del PIN.' : 'PIN activado. Se pedirá al abrir o volver a la app.', 'Bloqueo con PIN');
+});
+
+async function desactivarPin() {
+  const conf = getPinConf();
+  if (!conf) return;
+  const actual = document.getElementById('pin-actual').value.trim();
+  if ((await hashPin(actual, conf.sal)) !== conf.hash) return pinConfigError('Para desactivarlo, escribe tu PIN actual.');
+  localStorage.removeItem(pinClave());
+  closeModal('pin-config-modal');
+  showNotifyModal('PIN desactivado en este dispositivo.', 'Bloqueo con PIN');
+}
+
+function mostrarBloqueoPin() {
+  const lock = document.getElementById('pin-lock');
+  if (!lock || !getPinConf()) return;
+  fvPinBuffer = '';
+  pinPintarPuntos();
+  document.getElementById('pin-lock-error').textContent = '';
+  const hola = document.getElementById('pin-lock-hola');
+  if (hola) hola.textContent = currentUserProfile?.primer_nombre ? `👋 ${currentUserProfile.primer_nombre}` : '';
+  lock.classList.remove('hidden');
+  document.documentElement.classList.add('fv-bloqueado');
+}
+
+function ocultarBloqueoPin() {
+  document.getElementById('pin-lock')?.classList.add('hidden');
+  document.documentElement.classList.remove('fv-bloqueado');
+  fvPinBuffer = '';
+}
+
+function pinBloqueado() {
+  return !document.getElementById('pin-lock')?.classList.contains('hidden');
+}
+
+function pinPintarPuntos() {
+  document.querySelectorAll('#pin-dots .fv-pin-dot').forEach((d, i) => d.classList.toggle('lleno', i < fvPinBuffer.length));
+}
+
+function pinTecla(n) {
+  if (fvPinBuffer.length >= 4) return;
+  fvPinBuffer += n;
+  pinPintarPuntos();
+  if (fvPinBuffer.length === 4) setTimeout(pinVerificar, 120);
+}
+
+function pinBorrar() {
+  fvPinBuffer = fvPinBuffer.slice(0, -1);
+  pinPintarPuntos();
+}
+
+async function pinVerificar() {
+  const conf = getPinConf();
+  if (!conf) return ocultarBloqueoPin();
+  const ok = (await hashPin(fvPinBuffer, conf.sal)) === conf.hash;
+  if (ok) {
+    fvPinIntentos = 0;
+    ocultarBloqueoPin();
+    return;
+  }
+  fvPinIntentos++;
+  fvPinBuffer = '';
+  pinPintarPuntos();
+  const dots = document.getElementById('pin-dots');
+  dots?.classList.remove('fv-shake'); void dots?.offsetWidth; dots?.classList.add('fv-shake');
+  const quedan = FV_PIN_MAX_INTENTOS - fvPinIntentos;
+  if (quedan <= 0) {
+    fvPinIntentos = 0;
+    await olvidePin(true);
+    return;
+  }
+  document.getElementById('pin-lock-error').textContent = `PIN incorrecto. Te quedan ${quedan} intento(s).`;
+}
+
+// Cierra la sesión para entrar con contraseña. Por olvido se borra el PIN; por intentos se conserva.
+async function olvidePin(porIntentos = false) {
+  if (!porIntentos) { const k = pinClave(); if (k) localStorage.removeItem(k); }
+  ocultarBloqueoPin();
+  await logout();
+  const err = document.getElementById('login-error');
+  if (err) {
+    err.textContent = porIntentos
+      ? 'Demasiados intentos con el PIN. Ingresa con tu contraseña.'
+      : 'Ingresa con tu contraseña. Luego puedes crear un PIN nuevo desde tu menú.';
+    err.classList.remove('hidden');
+  }
+}
+
+// Teclado físico en la pantalla de bloqueo
+document.addEventListener('keydown', (e) => {
+  if (!pinBloqueado()) return;
+  if (/^\d$/.test(e.key)) { e.preventDefault(); pinTecla(e.key); }
+  else if (e.key === 'Backspace') { e.preventDefault(); pinBorrar(); }
+});
+
+// Bloquear al volver a la app después del tiempo elegido
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { fvOcultoDesde = Date.now(); return; }
+  const conf = getPinConf();
+  if (!conf || !fvOcultoDesde || document.getElementById('app-screen')?.classList.contains('hidden')) return;
+  const minutos = Number(conf.minutos) || 0;
+  if (Date.now() - fvOcultoDesde >= minutos * 60000) mostrarBloqueoPin();
+  fvOcultoDesde = null;
+});

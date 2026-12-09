@@ -10,8 +10,9 @@ Interfaz en español, inglés y portugués.
 finvault/
 ├─ index.html              Página principal (raíz: necesaria para la PWA)
 ├─ manifest.json           Datos de instalación de la PWA
-├─ sw.js                   Service worker (debe quedar en la raíz)
+├─ sw.js                   Service worker: abre sin internet (debe quedar en la raíz)
 ├─ assets/
+│  ├─ css/tailwind.css     Tailwind compilado (no editar a mano)
 │  ├─ css/styles.css       Estilos propios (tema claro/oscuro)
 │  └─ js/
 │     ├─ config.js         Conexión a Supabase (URL y llave pública)
@@ -39,4 +40,20 @@ Abrir la carpeta en VS Code y usar **Go Live** (extensión Live Server) sobre `i
 
 La app usa Supabase (autenticación, tablas y almacenamiento de comprobantes).
 Los scripts de `supabase/migrations/` se corren en orden en el SQL Editor de Supabase.
-La URL y la llave pública se cambian en `assets/js/config.js`.
+Hay dos proyectos de Supabase: **dev** (pruebas) y **prod** (producción). `assets/js/config.js`
+elige solo: en local (Go Live) usa dev y muestra la etiqueta DEV; en la web publicada usa prod.
+Para una base nueva de producción se corre `supabase/esquema_produccion.sql` (estructura completa).
+
+## Estilos (Tailwind)
+
+`assets/css/tailwind.css` se genera con Tailwind CSS 3.4 a partir de las clases usadas en
+`index.html` y `assets/js/*.js`. Si se agregan clases nuevas hay que regenerarlo:
+
+```
+npx tailwindcss@3.4 -o assets/css/tailwind.css --content "index.html,assets/js/*.js" --minify
+```
+
+## Versión de archivos
+
+Al publicar cambios, sube el número `?v=AAAAMMDDNN` en `index.html` y `VERSION` en `sw.js`
+para que los navegadores descarguen la versión nueva.
