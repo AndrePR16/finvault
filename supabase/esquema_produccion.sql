@@ -45,7 +45,7 @@ create table public.cuentas (
   id                  uuid primary key default gen_random_uuid(),
   user_id             uuid default auth.uid() references auth.users(id) on delete set null,
   nombre              text not null,
-  tipo                text not null check (tipo in ('Crédito','Débito','Billetera','Efectivo','Ahorro')),
+  tipo                text not null check (tipo in ('Crédito','Débito','Billetera','Efectivo','Ahorro','Pozo')),
   banco               text default '',
   color               text default '#10B981',
   saldo_inicial       numeric not null default 0,

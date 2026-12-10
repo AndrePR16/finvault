@@ -1095,3 +1095,23 @@ fvAdd([
   ['Día de más gasto', 'Top spending day', 'Dia de maior gasto'],
   ['Hecho con FinVault', 'Made with FinVault', 'Feito com FinVault']
 ]);
+fvAdd([
+  ['Pozo compartido (fuera de reportes)', 'Shared pool (outside your reports)', 'Fundo compartilhado (fora dos relatórios)'],
+  ['Pozo', 'Pool', 'Fundo'],
+  ['Fuera de tus reportes', 'Outside your reports', 'Fora dos seus relatórios'],
+  ['Lo que hay hoy en el pozo. Lo que entra (aportes de otros, alquiler) y lo que pagas desde aquí no cuenta como tu ingreso ni gasto. Tu aporte desde tus cuentas (con Transferir) sí cuenta como tu gasto.', 'What is in the pool today. Money coming in (others\' contributions, rent) and payments made from here do not count as your income or spending. Your own contribution from your accounts (with Transfer) does count as your spending.', 'O que há hoje no fundo. O que entra (aportes de outros, aluguel) e o que você paga daqui não conta como sua receita nem gasto. Seu aporte das suas contas (com Transferir) conta como seu gasto.'],
+  ['Aporte al pozo compartido', 'Contribution to shared pool', 'Aporte ao fundo compartilhado'],
+  ['Aporte al pozo registrado. Cuenta como tu gasto del mes.', 'Pool contribution recorded. It counts as your spending this month.', 'Aporte ao fundo registrado. Conta como seu gasto do mês.'],
+  ['Entra al pozo', 'Into the pool', 'Entra no fundo'],
+  ['pago desde el pozo', 'paid from the pool', 'pagamento do fundo']
+]);
+fvAdd([
+  ['Entrada al pozo', 'Pool income', 'Entrada no fundo'],
+  ['Aporte de pareja / familiar', 'Partner / family contribution', 'Aporte do parceiro / familiar'],
+  ['Alquiler', 'Rent', 'Aluguel'],
+  ['Cobro de junta', 'Savings circle payout', 'Recebimento de consórcio'],
+  ['Otros aportes', 'Other contributions', 'Outros aportes']
+]);
+fvAdd([
+  ['Cuota de junta', 'Savings circle payment', 'Parcela de consórcio']
+]);

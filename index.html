@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026120911" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026120916" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026120911" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026120916" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -1022,8 +1022,8 @@
             </select>
           </div>
           <div>
-            <label class="fv-label" for="tx-fecha">Fecha real egreso/ingreso</label>
-            <input type="date" id="tx-fecha" required class="fv-input" />
+            <label class="fv-label" for="tx-medio-pago">Cuenta / tarjeta</label>
+            <select id="tx-medio-pago" class="fv-input cuenta-select"></select>
           </div>
         </div>
 
@@ -1051,8 +1051,8 @@
             <input type="number" step="0.01" min="0.01" id="tx-monto" required placeholder="0.00" class="fv-input" />
           </div>
           <div>
-            <label class="fv-label" for="tx-medio-pago">Cuenta / tarjeta</label>
-            <select id="tx-medio-pago" class="fv-input cuenta-select"></select>
+            <label class="fv-label" for="tx-fecha">Fecha real egreso/ingreso</label>
+            <input type="date" id="tx-fecha" required class="fv-input" />
           </div>
         </div>
 
@@ -1135,28 +1135,20 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="rec-tipo">Tipo</label>
-            <select id="rec-tipo" class="fv-input">
+            <select id="rec-tipo" onchange="recTipoChange()" class="fv-input">
               <option value="Egreso">Egreso</option>
               <option value="Ingreso">Ingreso</option>
             </select>
           </div>
           <div>
             <label class="fv-label" for="rec-clasificacion">Clasificación</label>
-            <select id="rec-clasificacion" class="fv-input">
-              <option value="Gasto Fijo">Gasto Fijo</option>
-              <option value="Gasto Fuerte">Gasto Fuerte</option>
-            </select>
+            <select id="rec-clasificacion" onchange="recClasifChange()" class="fv-input"></select>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="rec-categoria">Categoría</label>
-            <select id="rec-categoria" class="fv-input">
-              <option value="Servicios Básicos">Servicios Básicos</option>
-              <option value="Internet / Telefonía">Internet / Telefonía</option>
-              <option value="Mantenimiento / Vivienda">Mantenimiento / Vivienda</option>
-              <option value="Suscripciones / Streaming">Suscripciones / Streaming</option>
-            </select>
+            <select id="rec-categoria" class="fv-input"></select>
           </div>
           <div>
             <label class="fv-label" for="rec-monto">Monto mensual (S/)</label>
@@ -1528,6 +1520,7 @@
               <option value="Débito">Débito / cuenta bancaria</option>
               <option value="Billetera">Billetera (Yape, Plin...)</option>
               <option value="Efectivo">Efectivo</option>
+              <option value="Pozo">Pozo compartido (fuera de reportes)</option>
             </select>
           </div>
           <div>
@@ -1998,10 +1991,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026120911"></script>
+  <script src="assets/js/i18n.js?v=2026120916"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026120911"></script>
-  <script src="assets/js/app.js?v=2026120911"></script>
+  <script src="assets/js/config.js?v=2026120916"></script>
+  <script src="assets/js/app.js?v=2026120916"></script>
 </body>
 
 </html>
