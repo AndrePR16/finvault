@@ -27,16 +27,26 @@ let cuentasEstado = {};       // id -> { saldo, usado, porPagar, ciclo, ... }
 const CATALOGO_MOVIMIENTOS = {
   Egreso: {
     'Abastecimiento / Compras': ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'],
-    'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Educación'],
+    'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Suscripciones / Streaming', 'Educación'],
     'Gasto Fuerte': ['Equipamiento / Hogar', 'Salud / Emergencias', 'Viajes / Eventos', 'Ropa / Calzado'],
     'Gasto Hormiga': ['Snacks / Café', 'Pasajes / Taxi corto', 'Antojos / Delivery menor'],
-    'Cuota Deuda': ['Préstamo Bancario', 'Préstamo Familiar / Directo', 'Tarjeta de Crédito', 'Crédito Hipotecario']
+    'Cuota Deuda': ['Préstamo Bancario', 'Préstamo Familiar / Directo', 'Tarjeta de Crédito', 'Crédito Hipotecario', 'Cuota de junta']
   },
   Ingreso: {
     'Ingreso Fijo': ['Sueldo / Planilla', 'Honorarios / Recibo'],
-    'Ingreso Variable': ['Bono / Gratificación', 'Freelance / Extra', 'Reembolso / Otros']
+    'Ingreso Variable': ['Bono / Gratificación', 'Freelance / Extra', 'Alquiler', 'Reembolso / Otros']
   }
 };
+
+// Lo que entra a una cuenta Pozo no es tu ingreso: tiene sus propias categorías.
+const CATALOGO_POZO_INGRESO = {
+  'Entrada al pozo': ['Aporte de pareja / familiar', 'Alquiler', 'Cobro de junta', 'Otros aportes']
+};
+
+function catalogoTx(tipo) {
+  if (tipo === 'Ingreso' && esPozo(document.getElementById('tx-medio-pago')?.value)) return CATALOGO_POZO_INGRESO;
+  return CATALOGO_MOVIMIENTOS[tipo] || {};
+}
 
 const CATEGORIAS_CON_ITEMS = ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'];
 
@@ -369,7 +379,7 @@ async function abrirComprobante(valor) {
 function onTxTipoChange() {
   const tipo = document.getElementById('tx-tipo').value;
   const clasifSelect = document.getElementById('tx-clasificacion');
-  const clasificaciones = Object.keys(CATALOGO_MOVIMIENTOS[tipo] || {});
+  const clasificaciones = Object.keys(catalogoTx(tipo));
   clasifSelect.innerHTML = clasificaciones.map(c => `<option value="${c}">${c}</option>`).join('');
   onTxClasificacionChange();
 }
@@ -378,7 +388,7 @@ function onTxClasificacionChange() {
   const tipo = document.getElementById('tx-tipo').value;
   const clasif = document.getElementById('tx-clasificacion').value;
   const catSelect = document.getElementById('tx-categoria');
-  const categorias = (CATALOGO_MOVIMIENTOS[tipo] && CATALOGO_MOVIMIENTOS[tipo][clasif]) || ['General'];
+  const categorias = catalogoTx(tipo)[clasif] || ['General'];
   catSelect.innerHTML = categorias.map(c => `<option value="${c}">${c}</option>`).join('');
   onTxCategoriaChange();
 }
@@ -489,9 +499,10 @@ document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
     origen: 'Movimiento'
   };
 
+  const payloadFinal = ajustarPozo(payload);
   const { error } = editId
-    ? await sb.from('transacciones').update(payload).eq('id', editId)
-    : await sb.from('transacciones').insert([payload]);
+    ? await sb.from('transacciones').update(payloadFinal).eq('id', editId)
+    : await sb.from('transacciones').insert([payloadFinal]);
 
   if (error) {
     showNotifyModal('Error al guardar movimiento: ' + error.message, 'Error', 'error');
@@ -907,9 +918,29 @@ async function loadRecurrentes() {
   renderRecurrentesBandeja();
 }
 
+// Clasificación y categoría del pago recurrente: mismas listas que en Registrar Movimiento.
+function recOpciones(sel, valores, actual) {
+  const lista = actual && !valores.includes(actual) ? [...valores, actual] : valores; // conserva valores antiguos
+  sel.innerHTML = lista.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+  if (actual) sel.value = actual;
+}
+
+function recTipoChange(clasif = '', cat = '') {
+  const tipo = document.getElementById('rec-tipo').value;
+  recOpciones(document.getElementById('rec-clasificacion'), Object.keys(CATALOGO_MOVIMIENTOS[tipo] || {}), clasif);
+  recClasifChange(cat);
+}
+
+function recClasifChange(cat = '') {
+  const tipo = document.getElementById('rec-tipo').value;
+  const clasif = document.getElementById('rec-clasificacion').value;
+  recOpciones(document.getElementById('rec-categoria'), (CATALOGO_MOVIMIENTOS[tipo] || {})[clasif] || ['General'], cat);
+}
+
 function openRecurrenteModal(editId = '') {
   document.getElementById('rec-form').reset();
   document.getElementById('rec-edit-id').value = editId;
+  recTipoChange('Gasto Fijo');
 
   if (editId) {
     const item = recurrentesCache.find(r => r.id === editId);
@@ -917,8 +948,7 @@ function openRecurrenteModal(editId = '') {
     document.getElementById('rec-modal-title').textContent = 'Editar Pago Recurrente';
     document.getElementById('rec-nombre').value = item.nombre;
     document.getElementById('rec-tipo').value = item.tipo;
-    document.getElementById('rec-clasificacion').value = item.clasificacion;
-    document.getElementById('rec-categoria').value = item.categoria;
+    recTipoChange(item.clasificacion, item.categoria);
     document.getElementById('rec-monto').value = item.monto_estimado;
     document.getElementById('rec-vencimiento').value = item.fecha_vencimiento;
   } else {
@@ -1331,7 +1361,7 @@ document.getElementById('procesar-pago-form')?.addEventListener('submit', async 
     deuda_id: origen === 'Deuda' ? refId : null
   };
 
-  const { error } = await sb.from('transacciones').insert([txPayload]);
+  const { error } = await sb.from('transacciones').insert([ajustarPozo(txPayload)]);
   if (error) {
     showNotifyModal('Error al procesar pago: ' + error.message, 'Error', 'error');
     return;
@@ -1538,7 +1568,26 @@ function eliminarPresupuesto() {
 // ============================================================================
 // MÓDULO: TARJETAS Y CUENTAS (SALDOS, CRÉDITO USADO, PRÓXIMO PAGO, TRANSFERENCIAS)
 // ============================================================================
-const CUENTA_TIPO_ICON = { 'Crédito': '💳', 'Débito': '🏦', 'Billetera': '📱', 'Efectivo': '💵', 'Ahorro': '🐷' };
+const CUENTA_TIPO_ICON = { 'Crédito': '💳', 'Débito': '🏦', 'Billetera': '📱', 'Efectivo': '💵', 'Ahorro': '🐷', 'Pozo': '🤝' };
+
+// Cuenta "Pozo" (dinero compartido, p. ej. con tu pareja): lo que entra y sale de ella
+// no cuenta como tu ingreso ni tu gasto. Se guarda como transferencia sin la otra cuenta.
+function esPozo(id) {
+  return !!id && cuentasCache.find(c => c.id === id)?.tipo === 'Pozo';
+}
+
+function ajustarPozo(p) {
+  if (p.tipo === 'Transferencia' || !esPozo(p.cuenta_id)) return p;
+  const entra = p.tipo === 'Ingreso';
+  return {
+    ...p,
+    tipo: 'Transferencia',
+    clasificacion: 'Pozo',
+    aplicar_presupuesto: false,
+    cuenta_id: entra ? null : p.cuenta_id,
+    cuenta_destino_id: entra ? p.cuenta_id : null
+  };
+}
 
 function money(n) {
   return `${FV_SIMBOLO} ${(Number(n) || 0).toLocaleString(FV_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1560,8 +1609,12 @@ function describeCuentaTx(tx) {
     return `${persona} → ${nombre(tx.cuenta_destino_id) || 'sin cuenta'}`;
   }
   if (tx.tipo === 'Transferencia') {
+    if (tx.clasificacion === 'Pozo') {
+      return tx.cuenta_destino_id ? `Entra al pozo → ${nombre(tx.cuenta_destino_id) || 'Pozo'}` : `${nombre(tx.cuenta_id) || 'Pozo'} → pago desde el pozo`;
+    }
     return `${nombre(tx.cuenta_id) || tx.medio_pago || 'Cuenta'} → ${nombre(tx.cuenta_destino_id) || 'otra cuenta'}`;
   }
+  if (tx.tipo === 'Egreso' && tx.cuenta_destino_id) return `${nombre(tx.cuenta_id) || 'Cuenta'} → ${nombre(tx.cuenta_destino_id) || 'Pozo'}`;
   return nombre(tx.cuenta_id) || tx.medio_pago || 'Sin cuenta';
 }
 
@@ -1571,7 +1624,7 @@ function fillCuentaSelect(selectId, { allowNone = false, includeId = null, exclu
   if (!sel) return;
   const previous = sel.value;
   const lista = cuentasCache.filter(c => (c.activa || c.id === includeId) && c.id !== excludeId);
-  const groups = ['Crédito', 'Débito', 'Billetera', 'Efectivo', 'Ahorro'].map(tipo => {
+  const groups = ['Crédito', 'Débito', 'Billetera', 'Efectivo', 'Ahorro', 'Pozo'].map(tipo => {
     const items = lista.filter(c => c.tipo === tipo);
     if (!items.length) return '';
     return `<optgroup label="${escapeHtml(tipo)}">${items.map(c =>
@@ -1658,6 +1711,7 @@ async function loadCuentas() {
     const efectos = [];
     if (tx.tipo === 'Ingreso' && tx.cuenta_id) efectos.push([tx.cuenta_id, +m]);
     if (tx.tipo === 'Egreso' && tx.cuenta_id) efectos.push([tx.cuenta_id, -m]);
+    if (tx.tipo === 'Egreso' && tx.cuenta_destino_id) efectos.push([tx.cuenta_destino_id, +m]); // aporte a un pozo
     if (tx.tipo === 'Transferencia') {
       if (tx.cuenta_id) efectos.push([tx.cuenta_id, -m]);
       if (tx.cuenta_destino_id) efectos.push([tx.cuenta_destino_id, +m]);
@@ -1709,6 +1763,12 @@ async function loadCuentas() {
 let comprasEnCuotas = [];
 
 function onTxCuentaChange() {
+  // Si cambias a (o desde) una cuenta Pozo en un ingreso, cambian las categorías disponibles.
+  const clasifSel = document.getElementById('tx-clasificacion');
+  if (clasifSel && document.getElementById('tx-tipo').value === 'Ingreso') {
+    const esperadas = Object.keys(catalogoTx('Ingreso'));
+    if (!esperadas.includes(clasifSel.value)) onTxTipoChange();
+  }
   const wrap = document.getElementById('tx-cuotas-wrapper');
   if (!wrap) return;
   const cuenta = cuentasCache.find(c => c.id === document.getElementById('tx-medio-pago').value);
@@ -1830,7 +1890,7 @@ function renderTarjetasModulo() {
   const creditos = activas.filter(c => c.tipo === 'Crédito');
   const otras = activas.filter(c => c.tipo !== 'Crédito' && c.tipo !== 'Ahorro');
 
-  const propias = otras.filter(c => !cuentasEstado[c.id].vinculadaA); // las vinculadas no se cuentan dos veces
+  const propias = otras.filter(c => !cuentasEstado[c.id].vinculadaA && c.tipo !== 'Pozo'); // las vinculadas no se cuentan dos veces; el pozo no es solo tuyo
   const totalDinero = propias.reduce((a, c) => a + cuentasEstado[c.id].saldo, 0);
   const totalUsado = creditos.reduce((a, c) => a + cuentasEstado[c.id].usado, 0);
   const totalLimite = creditos.reduce((a, c) => a + (Number(c.limite_credito) || 0), 0);
@@ -1943,6 +2003,7 @@ function renderTarjetasModulo() {
           <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
           <p class="text-lg font-bold ${est.saldo < 0 ? 'text-rose-400' : 'text-emerald-400'}">${moneyH(est.saldo)}</p>
           ${est.vinculadaA ? `<p class="text-[11px] text-slate-400">🔗 Usa el saldo de ${escapeHtml(getCuentaNombre(est.vinculadaA))}</p>` : ''}
+          ${c.tipo === 'Pozo' ? '<p class="text-[11px] text-slate-400">Fuera de tus reportes</p>' : ''}
         </div>
         <div class="flex flex-col gap-1 shrink-0">
           ${est.vinculadaA ? '' : `<button type="button" onclick="openAjusteModal('${c.id}')" title="Ajustar saldo" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">⚖️</button>`}
@@ -1982,7 +2043,9 @@ function onCuentaTipoChange() {
   document.getElementById('cuenta-saldo-label').textContent = esCredito ? 'Monto usado hoy (S/)' : 'Saldo actual (S/)';
   document.getElementById('cuenta-saldo-help').textContent = esCredito
     ? 'Lo que ya debes en la tarjeta hoy, antes de registrar nuevas compras.'
-    : 'Lo que tienes hoy en esta cuenta. Desde aquí FinVault suma y resta tus movimientos.';
+    : tipo === 'Pozo'
+      ? 'Lo que hay hoy en el pozo. Lo que entra (aportes de otros, alquiler) y lo que pagas desde aquí no cuenta como tu ingreso ni gasto. Tu aporte desde tus cuentas (con Transferir) sí cuenta como tu gasto.'
+      : 'Lo que tienes hoy en esta cuenta. Desde aquí FinVault suma y resta tus movimientos.';
 }
 
 function onCuentaVinculoChange() {
@@ -2140,6 +2203,7 @@ document.getElementById('transfer-form')?.addEventListener('submit', async (e) =
   const fecha = document.getElementById('tr-fecha').value;
   const nota = document.getElementById('tr-nota').value.trim();
   const esPagoTarjeta = destino?.tipo === 'Crédito';
+  const aportePozo = destino?.tipo === 'Pozo' && !esPozo(origenId); // tu aporte al pozo sí es tu gasto
   const errSaldo = validarSaldo(origenId, parseFloat(document.getElementById('tr-monto').value));
   if (errSaldo) {
     showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
@@ -2147,14 +2211,14 @@ document.getElementById('transfer-form')?.addEventListener('submit', async (e) =
   }
 
   const payload = {
-    tipo: 'Transferencia',
-    clasificacion: 'Transferencia',
-    categoria: esPagoTarjeta ? 'Pago de tarjeta' : destino?.tipo === 'Ahorro' ? 'Aporte a meta' : 'Transferencia entre cuentas',
+    tipo: aportePozo ? 'Egreso' : 'Transferencia',
+    clasificacion: aportePozo ? 'Gasto Fijo' : 'Transferencia',
+    categoria: aportePozo ? 'Aporte al pozo compartido' : esPagoTarjeta ? 'Pago de tarjeta' : destino?.tipo === 'Ahorro' ? 'Aporte a meta' : 'Transferencia entre cuentas',
     detalle_items: '',
     monto: parseFloat(document.getElementById('tr-monto').value),
     fecha,
     mes_fiscal: fecha.slice(0, 7),
-    aplicar_presupuesto: false,
+    aplicar_presupuesto: aportePozo,
     medio_pago: getCuentaNombre(origenId),
     cuenta_id: origenId,
     cuenta_destino_id: destinoId,
@@ -2172,7 +2236,7 @@ document.getElementById('transfer-form')?.addEventListener('submit', async (e) =
   }
   closeModal('transfer-modal');
   loadMonthTransactions();
-  showNotifyModal(esPagoTarjeta ? 'Pago de tarjeta registrado.' : 'Transferencia registrada.', 'Listo');
+  showNotifyModal(aportePozo ? 'Aporte al pozo registrado. Cuenta como tu gasto del mes.' : esPagoTarjeta ? 'Pago de tarjeta registrado.' : 'Transferencia registrada.', 'Listo');
 });
 
 // ============================================================================
