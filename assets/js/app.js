@@ -29,7 +29,7 @@ const CATALOGO_MOVIMIENTOS = {
     'Abastecimiento / Compras': ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'],
     'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Suscripciones / Streaming', 'Gimnasio / Deporte', 'Seguros', 'Educación'],
     'Gasto Fuerte': ['Equipamiento / Hogar', 'Salud / Emergencias', 'Viajes / Eventos', 'Ropa / Calzado'],
-    'Gasto Hormiga': ['Snacks / Café', 'Pasajes / Taxi corto', 'Antojos / Delivery menor'],
+    'Gasto Hormiga': ['Snacks / Café', 'Pasajes / Taxi corto', 'Antojos / Delivery menor', 'Deporte / Cancha'],
     'Cuota Deuda': ['Préstamo Bancario', 'Préstamo Familiar / Directo', 'Tarjeta de Crédito', 'Crédito Hipotecario', 'Cuota de junta']
   },
   Ingreso: {
@@ -3308,6 +3308,7 @@ const QE_DICCIONARIO = {
   Egreso: {
     'Snacks / Café': ['coffee', 'snacks', 'cookies', 'soda', 'candy', 'ice cream', 'lanche', 'biscoito', 'refrigerante', 'doce', 'sorvete', 'cafe', 'snack', 'galleta', 'gaseosa', 'dulce', 'chocolate', 'helado', 'starbucks', 'agua mineral'],
     'Antojos / Delivery menor': ['lunch', 'dinner', 'breakfast', 'food', 'burger', 'takeout', 'almoco', 'jantar', 'cafe da manha', 'ifood', 'hamburguer', 'lanchonete', 'almuerzo', 'cena', 'desayuno', 'lonche', 'delivery', 'rappi', 'pedidosya', 'pizza', 'hamburguesa', 'pollo', 'polleria', 'broaster', 'chifa', 'menu', 'comida', 'antojo', 'tacos', 'ceviche', 'kfc', 'bembos', 'mcdonalds'],
+    'Deporte / Cancha': ['court', 'soccer', 'football', 'padel', 'tennis', 'quadra', 'futebol', 'cancha', 'futbol', 'fulbito', 'pichanga', 'voley', 'natacion', 'piscina', 'clase de baile', 'deporte'],
     'Pasajes / Taxi corto': ['fare', 'fuel', 'toll', 'subway', 'passagem', 'onibus', 'pedagio', 'taxi', 'uber', 'didi', 'cabify', 'indrive', 'pasaje', 'bus', 'micro', 'combi', 'colectivo', 'metropolitano', 'corredor', 'peaje', 'gasolina', 'combustible', 'grifo'],
     'Supermercado': ['groceries', 'grocery', 'supermarket', 'super', 'supermercado', 'plaza vea', 'plazavea', 'tottus', 'wong', 'metro', 'vivanda', 'makro', 'mass', 'spsa'],
     'Mercado': ['market', 'vegetables', 'fruit', 'feira', 'hortifruti', 'mercado', 'verdura', 'verduras', 'fruta', 'frutas', 'feria'],
