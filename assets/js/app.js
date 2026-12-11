@@ -43,6 +43,48 @@ const CATALOGO_POZO_INGRESO = {
   'Entrada al pozo': ['Aporte de pareja / familiar', 'Alquiler', 'Cobro de junta', 'Otros aportes']
 };
 
+// El Superadmin puede cambiar el catálogo desde "Mantenimiento de Categorías" (tabla catalogo_categorias).
+// Las listas de arriba son el respaldo si la tabla aún no existe.
+// Estas las usa la app por su nombre: se pueden ocultar, pero no renombrar ni eliminar.
+const CATALOGO_PROTEGIDO = {
+  clasificaciones: ['Gasto Hormiga', 'Cuota Deuda', 'Gasto Fijo', 'Gasto Fuerte', 'Abastecimiento / Compras', 'Ingreso Variable', 'Entrada al pozo'],
+  categorias: ['Reembolso / Otros', 'Antojos / Delivery menor', 'Tienda / Bodega']
+};
+let catalogoFilas = [];        // filas de catalogo_categorias (incluye ocultas)
+let catalogoDisponible = false; // false si la tabla aún no existe
+
+async function loadCatalogo() {
+  const { data, error } = await sb.from('catalogo_categorias').select('*')
+    .order('orden', { ascending: true }).order('id', { ascending: true });
+  catalogoDisponible = !error;
+  catalogoFilas = error ? [] : (data || []);
+  aplicarCatalogo(catalogoFilas);
+}
+
+function aplicarCatalogo(filas) {
+  const activas = filas.filter(f => f.activo);
+  const armar = tipo => {
+    const o = {};
+    activas.filter(f => f.tipo === tipo).forEach(f => { (o[f.clasificacion] ||= []).push(f.categoria); });
+    return o;
+  };
+  const reemplazar = (destino, nuevo) => {
+    if (!Object.keys(nuevo).length) return; // sin filas: se queda la lista del código
+    Object.keys(destino).forEach(k => delete destino[k]);
+    Object.assign(destino, nuevo);
+  };
+  reemplazar(CATALOGO_MOVIMIENTOS.Egreso, armar('Egreso'));
+  reemplazar(CATALOGO_MOVIMIENTOS.Ingreso, armar('Ingreso'));
+  reemplazar(CATALOGO_POZO_INGRESO, armar('Pozo'));
+}
+
+// Si un registro antiguo usa una categoría oculta o renombrada, se agrega a la lista para no perderla al editar.
+function fvAsegurarOpcion(selectId, valor) {
+  const sel = document.getElementById(selectId);
+  if (!sel || !valor || [...sel.options].some(o => o.value === valor)) return;
+  sel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(valor)}">${escapeHtml(valor)}</option>`);
+}
+
 function catalogoTx(tipo) {
   if (tipo === 'Ingreso' && esPozo(document.getElementById('tx-medio-pago')?.value)) return CATALOGO_POZO_INGRESO;
   return CATALOGO_MOVIMIENTOS[tipo] || {};
@@ -232,6 +274,8 @@ async function checkSession() {
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
+    document.getElementById('nav-catalogo')?.classList.toggle('hidden', !isSuperadmin);
+    await loadCatalogo(); // categorías del catálogo (las cambia el Superadmin)
     document.getElementById('month-selector')?.classList.toggle('hidden', isSuperadmin);
 
     ['mod-resumen', 'mod-calendario', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
@@ -413,7 +457,7 @@ function onTxTipoChange() {
   const tipo = document.getElementById('tx-tipo').value;
   const clasifSelect = document.getElementById('tx-clasificacion');
   const clasificaciones = Object.keys(catalogoTx(tipo));
-  clasifSelect.innerHTML = clasificaciones.map(c => `<option value="${c}">${c}</option>`).join('');
+  clasifSelect.innerHTML = clasificaciones.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   onTxClasificacionChange();
 }
 
@@ -422,7 +466,7 @@ function onTxClasificacionChange() {
   const clasif = document.getElementById('tx-clasificacion').value;
   const catSelect = document.getElementById('tx-categoria');
   const categorias = catalogoTx(tipo)[clasif] || ['General'];
-  catSelect.innerHTML = categorias.map(c => `<option value="${c}">${c}</option>`).join('');
+  catSelect.innerHTML = categorias.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   onTxCategoriaChange();
 }
 
@@ -454,8 +498,10 @@ function openEditMovementModal(txId) {
   document.getElementById('tx-modal-title').textContent = 'Editar Movimiento';
   document.getElementById('tx-tipo').value = tx.tipo;
   onTxTipoChange();
+  fvAsegurarOpcion('tx-clasificacion', tx.clasificacion);
   document.getElementById('tx-clasificacion').value = tx.clasificacion;
   onTxClasificacionChange();
+  fvAsegurarOpcion('tx-categoria', tx.categoria);
   document.getElementById('tx-categoria').value = tx.categoria;
   onTxCategoriaChange();
 
@@ -4730,3 +4776,245 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - fvOcultoDesde >= minutos * 60000) mostrarBloqueoPin();
   fvOcultoDesde = null;
 });
+
+// ============================================================================
+// MANTENIMIENTO DE CATEGORÍAS (SUPERADMIN)
+// ============================================================================
+let catEdicion = null; // { modo: 'categoria' | 'clasificacion', tipo, clasificacion, categoria }
+
+function catEsProtegida(clasificacion, categoria = null) {
+  return categoria
+    ? CATALOGO_PROTEGIDO.categorias.includes(categoria)
+    : CATALOGO_PROTEGIDO.clasificaciones.includes(clasificacion);
+}
+
+function catClasificacionesDe(tipo) {
+  const vistas = [];
+  catalogoFilas.filter(f => f.tipo === tipo).forEach(f => { if (!vistas.includes(f.clasificacion)) vistas.push(f.clasificacion); });
+  return vistas;
+}
+
+async function loadCatalogoAdmin() {
+  await loadCatalogo();
+  const aviso = document.getElementById('cat-aviso');
+  if (aviso) {
+    aviso.classList.toggle('hidden', catalogoDisponible);
+    aviso.textContent = catalogoDisponible ? '' :
+      'Falta crear la tabla del catálogo: corre el script supabase/migrations/14_catalogo_categorias.sql en el SQL Editor de Supabase. Mientras tanto la app usa la lista que trae el código.';
+  }
+  renderCatalogoAdmin();
+}
+
+function onCatClasifChange() {
+  const nueva = document.getElementById('cat-clasif').value === '__nueva__';
+  document.getElementById('cat-clasif-nueva-wrap').classList.toggle('hidden', !nueva);
+  document.getElementById('cat-clasif-nueva').required = nueva;
+}
+
+function renderCatalogoAdmin() {
+  const lista = document.getElementById('cat-lista');
+  if (!lista) return;
+  const tipo = document.getElementById('cat-tipo').value;
+  const verOcultas = document.getElementById('cat-ver-ocultas').checked;
+  const clasifs = catClasificacionesDe(tipo);
+
+  const sel = document.getElementById('cat-clasif');
+  const previa = sel.value;
+  sel.innerHTML = clasifs.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')
+    + '<option value="__nueva__">➕ Nueva clasificación…</option>';
+  if (previa && [...sel.options].some(o => o.value === previa)) sel.value = previa;
+  onCatClasifChange();
+
+  if (!catalogoDisponible) {
+    lista.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">El catálogo todavía no está en la base de datos.</p>';
+    return;
+  }
+  if (!clasifs.length) {
+    lista.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay categorías para este tipo. Agrega la primera.</p>';
+    return;
+  }
+
+  const btn = (accion, titulo, icono, extra = '') =>
+    `<button type="button" ${accion} title="${titulo}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs ${extra}">${icono}</button>`;
+  const arg = v => escapeHtml(JSON.stringify(v));
+
+  lista.innerHTML = clasifs.map(clas => {
+    const filas = catalogoFilas.filter(f => f.tipo === tipo && f.clasificacion === clas && (verOcultas || f.activo));
+    const todasOcultas = catalogoFilas.filter(f => f.tipo === tipo && f.clasificacion === clas).every(f => !f.activo);
+    if (!filas.length) return '';
+    const protegida = catEsProtegida(clas);
+    return `
+      <div class="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-sm font-semibold text-white">${protegida ? '🔒 ' : ''}${escapeHtml(clas)}${todasOcultas ? ' <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Oculta</span>' : ''}</p>
+          <div class="flex items-center gap-1.5">
+            ${protegida ? '' : btn(`onclick='abrirEdicionClasificacion(${arg(clas)})'`, 'Renombrar clasificación', '✏️')}
+            ${protegida ? '' : btn(`onclick='eliminarClasificacion(${arg(clas)})'`, 'Eliminar clasificación', '🗑️')}
+          </div>
+        </div>
+        <div class="divide-y divide-slate-800/80">
+          ${filas.map(f => {
+            const prot = catEsProtegida(clas, f.categoria);
+            return `
+            <div class="py-1.5 flex items-center justify-between gap-2">
+              <span class="text-xs ${f.activo ? 'text-slate-200' : 'text-slate-500'} truncate"${f.activo ? '' : ' style="text-decoration:line-through"'}>${prot ? '🔒 ' : ''}${escapeHtml(f.categoria)}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${f.activo ? '' : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Oculta</span>'}
+                ${prot ? '' : btn(`onclick='abrirEdicionCategoria(${f.id})'`, 'Editar', '✏️')}
+                ${btn(`onclick='alternarCategoriaVisible(${f.id})'`, f.activo ? 'Ocultar' : 'Mostrar', f.activo ? '🙈' : '👁️')}
+                ${prot ? '' : btn(`onclick='eliminarCategoria(${f.id})'`, 'Eliminar', '🗑️')}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+document.getElementById('cat-add-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!catalogoDisponible) return showNotifyModal('Primero corre el script 14_catalogo_categorias.sql en Supabase.', 'Falta el catálogo', 'error');
+  const tipo = document.getElementById('cat-tipo').value;
+  const selClas = document.getElementById('cat-clasif').value;
+  const clasificacion = (selClas === '__nueva__' ? document.getElementById('cat-clasif-nueva').value : selClas).trim();
+  const categoria = document.getElementById('cat-nombre').value.trim();
+  if (!clasificacion || !categoria) return;
+
+  const existe = catalogoFilas.find(f => f.tipo === tipo && f.clasificacion === clasificacion && f.categoria.toLowerCase() === categoria.toLowerCase());
+  if (existe) {
+    return showNotifyModal(existe.activo ? `"${categoria}" ya existe en ${clasificacion}.` : `"${categoria}" ya existe pero está oculta. Usa 👁️ para mostrarla.`, 'Ya existe', 'error');
+  }
+  // Va al final de su clasificación (o al final de todo si es una clasificación nueva).
+  const mismas = catalogoFilas.filter(f => f.tipo === tipo && f.clasificacion === clasificacion);
+  const base = mismas.length ? mismas : catalogoFilas;
+  const orden = (base.length ? Math.max(...base.map(f => Number(f.orden) || 0)) : 0) + (mismas.length ? 1 : 100);
+
+  const { error } = await sb.from('catalogo_categorias').insert([{ tipo, clasificacion, categoria, orden }]);
+  if (error) return showNotifyModal('No se pudo agregar: ' + error.message, 'Error', 'error');
+  document.getElementById('cat-nombre').value = '';
+  document.getElementById('cat-clasif-nueva').value = '';
+  await loadCatalogo();
+  document.getElementById('cat-clasif').value = clasificacion;
+  renderCatalogoAdmin();
+  showNotifyModal(`Se agregó "${categoria}" en ${clasificacion}.`, 'Categoría agregada');
+});
+
+async function catUso(tipo, clasificacion, categoria = null) {
+  const { data, error } = await sb.rpc('catalogo_uso', { p_tipo: tipo, p_clasificacion: clasificacion, p_categoria: categoria });
+  return error ? null : Number(data) || 0;
+}
+
+function textoUso(n) {
+  if (n === null) return 'No se pudo consultar cuántos registros la usan.';
+  if (!n) return 'Ningún registro la usa todavía.';
+  return `La usan ${n} registro(s) entre movimientos, pagos recurrentes, deudas, préstamos y presupuestos de todos los usuarios: pasarán al nombre nuevo.`;
+}
+
+async function abrirEdicionCategoria(id) {
+  const f = catalogoFilas.find(x => x.id === id);
+  if (!f) return;
+  catEdicion = { modo: 'categoria', tipo: f.tipo, clasificacion: f.clasificacion, categoria: f.categoria };
+  document.getElementById('cat-edit-titulo').textContent = 'Editar categoría';
+  document.getElementById('cat-edit-clasif-wrap').classList.remove('hidden');
+  document.getElementById('cat-edit-clasif').innerHTML = catClasificacionesDe(f.tipo)
+    .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  document.getElementById('cat-edit-clasif').value = f.clasificacion;
+  document.getElementById('cat-edit-nombre').value = f.categoria;
+  document.getElementById('cat-edit-uso').textContent = 'Consultando cuántos registros la usan…';
+  openModal('cat-edit-modal');
+  document.getElementById('cat-edit-uso').textContent = textoUso(await catUso(f.tipo, f.clasificacion, f.categoria));
+}
+
+async function abrirEdicionClasificacion(clasificacion) {
+  const tipo = document.getElementById('cat-tipo').value;
+  catEdicion = { modo: 'clasificacion', tipo, clasificacion };
+  document.getElementById('cat-edit-titulo').textContent = 'Renombrar clasificación';
+  document.getElementById('cat-edit-clasif-wrap').classList.add('hidden');
+  document.getElementById('cat-edit-nombre').value = clasificacion;
+  document.getElementById('cat-edit-uso').textContent = 'Consultando cuántos registros la usan…';
+  openModal('cat-edit-modal');
+  document.getElementById('cat-edit-uso').textContent = textoUso(await catUso(tipo, clasificacion));
+}
+
+document.getElementById('cat-edit-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!catEdicion) return;
+  const nombre = document.getElementById('cat-edit-nombre').value.trim();
+  const btnGuardar = document.getElementById('cat-edit-btn');
+  btnGuardar.disabled = true;
+  try {
+    let error;
+    if (catEdicion.modo === 'categoria') {
+      ({ error } = await sb.rpc('catalogo_editar_categoria', {
+        p_tipo: catEdicion.tipo,
+        p_clasificacion: catEdicion.clasificacion,
+        p_categoria: catEdicion.categoria,
+        p_nueva_clasificacion: document.getElementById('cat-edit-clasif').value,
+        p_nueva_categoria: nombre
+      }));
+    } else {
+      ({ error } = await sb.rpc('catalogo_renombrar_clasificacion', {
+        p_tipo: catEdicion.tipo, p_actual: catEdicion.clasificacion, p_nuevo: nombre
+      }));
+    }
+    if (error) return showNotifyModal('No se pudo guardar: ' + error.message, 'Error', 'error');
+    closeModal('cat-edit-modal');
+    catEdicion = null;
+    await loadCatalogo();
+    renderCatalogoAdmin();
+    showNotifyModal('Cambios guardados.', 'Catálogo actualizado');
+  } finally {
+    btnGuardar.disabled = false;
+  }
+});
+
+async function alternarCategoriaVisible(id) {
+  const f = catalogoFilas.find(x => x.id === id);
+  if (!f) return;
+  const { error } = await sb.from('catalogo_categorias').update({ activo: !f.activo }).eq('id', id);
+  if (error) return showNotifyModal('No se pudo cambiar: ' + error.message, 'Error', 'error');
+  await loadCatalogo();
+  renderCatalogoAdmin();
+}
+
+async function eliminarCategoria(id) {
+  const f = catalogoFilas.find(x => x.id === id);
+  if (!f) return;
+  const uso = await catUso(f.tipo, f.clasificacion, f.categoria);
+  if (uso === null) return showNotifyModal('No se pudo consultar si la categoría está en uso.', 'Error', 'error');
+  if (uso > 0) {
+    return showConfirmModal(
+      `"${f.categoria}" tiene ${uso} registro(s), así que no se puede eliminar sin perder historial. ¿La ocultamos? Dejará de aparecer en las listas, pero los registros la conservan.`,
+      async () => {
+        const { error } = await sb.from('catalogo_categorias').update({ activo: false }).eq('id', id);
+        if (error) return showNotifyModal('No se pudo ocultar: ' + error.message, 'Error', 'error');
+        await loadCatalogo(); renderCatalogoAdmin();
+      }, 'Ocultar categoría');
+  }
+  showConfirmModal(`¿Eliminar "${f.categoria}" de ${f.clasificacion}? Nadie la usa todavía.`, async () => {
+    const { error } = await sb.from('catalogo_categorias').delete().eq('id', id);
+    if (error) return showNotifyModal('No se pudo eliminar: ' + error.message, 'Error', 'error');
+    await loadCatalogo(); renderCatalogoAdmin();
+  });
+}
+
+async function eliminarClasificacion(clasificacion) {
+  const tipo = document.getElementById('cat-tipo').value;
+  const ids = catalogoFilas.filter(f => f.tipo === tipo && f.clasificacion === clasificacion).map(f => f.id);
+  const uso = await catUso(tipo, clasificacion);
+  if (uso === null) return showNotifyModal('No se pudo consultar si la clasificación está en uso.', 'Error', 'error');
+  if (uso > 0) {
+    return showConfirmModal(
+      `"${clasificacion}" tiene ${uso} registro(s), así que no se puede eliminar sin perder historial. ¿Ocultamos todas sus categorías?`,
+      async () => {
+        const { error } = await sb.from('catalogo_categorias').update({ activo: false }).in('id', ids);
+        if (error) return showNotifyModal('No se pudo ocultar: ' + error.message, 'Error', 'error');
+        await loadCatalogo(); renderCatalogoAdmin();
+      }, 'Ocultar clasificación');
+  }
+  showConfirmModal(`¿Eliminar la clasificación "${clasificacion}" y sus ${ids.length} categoría(s)? Nadie la usa todavía.`, async () => {
+    const { error } = await sb.from('catalogo_categorias').delete().in('id', ids);
+    if (error) return showNotifyModal('No se pudo eliminar: ' + error.message, 'Error', 'error');
+    await loadCatalogo(); renderCatalogoAdmin();
+  });
+}

@@ -5,7 +5,7 @@
 //  - Datos de Supabase: nunca se guardan aquí (siempre van a la red).
 // Al cambiar la lista de archivos, sube el número de VERSION.
 // ============================================================================
-const VERSION = 'fv-2026121003';
+const VERSION = 'fv-2026121101';
 const APP = [
   './',
   './index.html',
