@@ -38,16 +38,23 @@ const FV_LOCALE = FV_LANGS[FV_LANG].locale;
 document.documentElement.lang = FV_LANG;
 
 // Cambiar idioma o moneda recarga la página para que todo se vuelva a dibujar.
+// Se recuerda el módulo abierto para volver a él después de recargar.
+function fvRecargarEnMismoModulo() {
+  const abierto = document.querySelector('#app-screen:not(.hidden) .module-view:not(.hidden)');
+  if (abierto?.id) sessionStorage.setItem('fv-modulo', abierto.id);
+  location.reload();
+}
+
 function setFvLang(lang) {
   if (!FV_LANGS[lang] || lang === FV_LANG) return;
   localStorage.setItem('fv-lang', lang);
-  location.reload();
+  fvRecargarEnMismoModulo();
 }
 
 function setFvMoneda(code) {
   if (!FV_MONEDAS[code] || code === FV_MONEDA) return;
   localStorage.setItem('fv-currency', code);
-  location.reload();
+  fvRecargarEnMismoModulo();
 }
 
 // --- Traducción ---
@@ -494,6 +501,7 @@ fvAdd([
   ['A tiempo', 'On track', 'No prazo'],
   ['Metas cumplidas', 'Goals reached', 'Metas cumpridas'],
   ['Dinero en cuentas', 'Money in accounts', 'Dinheiro em contas'],
+  ['Dinero disponible', 'Available money', 'Dinheiro disponível'],
   ['Crédito usado', 'Credit used', 'Crédito usado'],
   ['Crédito disponible', 'Credit available', 'Crédito disponível'],
   ['Próximo pago', 'Next payment', 'Próximo pagamento'],
@@ -559,6 +567,8 @@ fvAdd([
   ['Mantenimiento / Vivienda', 'Maintenance / Housing', 'Manutenção / Moradia'],
   ['Educación', 'Education', 'Educação'],
   ['Suscripciones / Streaming', 'Subscriptions / Streaming', 'Assinaturas / Streaming'],
+  ['Gimnasio / Deporte', 'Gym / Sports', 'Academia / Esporte'],
+  ['Seguros', 'Insurance', 'Seguros'],
   ['Gasto Fuerte', 'Major Expense', 'Gasto Grande'],
   ['Equipamiento / Hogar', 'Equipment / Home', 'Equipamentos / Casa'],
   ['Salud / Emergencias', 'Health / Emergencies', 'Saúde / Emergências'],
@@ -722,6 +732,8 @@ fvAddPatterns([
   [/^(\d+) registros del mes$/, '$1 records this month', '$1 registros do mês'],
   [/^Ahorro: (.+)$/, 'Savings: $1', 'Economia: $1'],
   [/^Tasa de ahorro: (.+)$/, 'Savings rate: $1', 'Taxa de economia: $1'],
+  [/^Flujo del mes: (.+)$/, 'Month cash flow: $1', 'Fluxo do mês: $1'],
+  [/^Hoy, en (\d+) cuenta\(s\)$/, 'Today, in $1 account(s)', 'Hoje, em $1 conta(s)'],
   [/^(.+) de los egresos \(descontado del balance\)$/, '$1 of expenses (deducted from balance)', '$1 das despesas (descontado do saldo)'],
   [/^(.+) de los egresos$/, '$1 of expenses', '$1 das despesas'],
   [/^Mostrando (\d+)[–-](\d+) de (\d+) registros$/, 'Showing $1–$2 of $3 records', 'Mostrando $1–$2 de $3 registros'],

@@ -27,7 +27,7 @@ let cuentasEstado = {};       // id -> { saldo, usado, porPagar, ciclo, ... }
 const CATALOGO_MOVIMIENTOS = {
   Egreso: {
     'Abastecimiento / Compras': ['Mercado', 'Supermercado', 'Tienda / Bodega', 'Carnicería / Frutería'],
-    'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Suscripciones / Streaming', 'Educación'],
+    'Gasto Fijo': ['Servicios Básicos', 'Internet / Telefonía', 'Mantenimiento / Vivienda', 'Suscripciones / Streaming', 'Gimnasio / Deporte', 'Seguros', 'Educación'],
     'Gasto Fuerte': ['Equipamiento / Hogar', 'Salud / Emergencias', 'Viajes / Eventos', 'Ropa / Calzado'],
     'Gasto Hormiga': ['Snacks / Café', 'Pasajes / Taxi corto', 'Antojos / Delivery menor'],
     'Cuota Deuda': ['Préstamo Bancario', 'Préstamo Familiar / Directo', 'Tarjeta de Crédito', 'Crédito Hipotecario', 'Cuota de junta']
@@ -156,8 +156,31 @@ function togglePasswordVisibility() {
   input.focus();
 }
 
+// Algunos navegadores y gestores de contraseñas envían el login solos al autocompletar.
+// Solo se ingresa si la persona pulsó "Ingresar" o presionó Enter después de escribir algo a mano.
+const loginIntento = { clicEn: 0, escribioAMano: false };
+(() => {
+  const form = document.getElementById('login-form');
+  const btn = form?.querySelector('button[type="submit"]');
+  if (!form || !btn) return;
+  btn.addEventListener('pointerdown', e => { if (e.isTrusted) loginIntento.clicEn = Date.now(); });
+  btn.addEventListener('keydown', e => {
+    if (e.isTrusted && (e.key === 'Enter' || e.key === ' ')) loginIntento.clicEn = Date.now();
+  });
+  form.addEventListener('input', e => {
+    // Autocompletar no trae inputType de escritura; teclear o borrar sí.
+    if (e.isTrusted && /^(insert(Text|FromPaste|CompositionText)|delete)/.test(e.inputType || '')) loginIntento.escribioAMano = true;
+  });
+  form.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.isTrusted && loginIntento.escribioAMano) loginIntento.clicEn = Date.now();
+  });
+})();
+
 document.getElementById('login-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  const intencional = Date.now() - loginIntento.clicEn < 3000;
+  loginIntento.clicEn = 0;
+  if (!intencional) return; // envío automático del navegador: se espera a que pulse Ingresar
   const email = document.getElementById('login-email').value.trim();
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
@@ -186,11 +209,16 @@ async function logout() {
   await checkSession();
 }
 
+function ocultarPantallaCarga() {
+  document.getElementById('boot-screen')?.classList.add('hidden');
+}
+
 async function checkSession() {
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
     // Primero se lee el perfil: si tiene clave temporal, la app nunca se muestra
     await loadUserProfile(session);
+    ocultarPantallaCarga();
     if (currentUserProfile?.debe_cambiar_clave) {
       document.getElementById('app-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.remove('hidden');
@@ -214,7 +242,11 @@ async function checkSession() {
       switchModule('mod-usuarios');
       await Promise.all([loadUsersList(), loadAuditMetrics()]);
     } else {
-      switchModule('mod-resumen');
+      // Si se recargó por cambio de idioma o moneda, vuelve al módulo en el que estabas.
+      const modPrevio = sessionStorage.getItem('fv-modulo');
+      sessionStorage.removeItem('fv-modulo');
+      const navPrevio = modPrevio && document.querySelector(`[data-module="${modPrevio}"]`);
+      switchModule(navPrevio && !navPrevio.classList.contains('hidden') ? modPrevio : 'mod-resumen');
       onTxTipoChange();
       startSessionTracking(); // el registro de la sesión no bloquea la carga
       iniciarTiempoReal();    // cambios desde otros dispositivos al instante
@@ -227,6 +259,7 @@ async function checkSession() {
     }
   } else {
     stopSessionTracking();
+    ocultarPantallaCarga();
     document.getElementById('auth-screen').classList.remove('hidden');
     document.getElementById('app-screen').classList.add('hidden');
   }
@@ -602,13 +635,27 @@ function renderResumenKPIs() {
   document.getElementById('kpi-egresos').textContent = `${money(egresos)}`;
   document.getElementById('kpi-egresos-sub').textContent = `Incluye ${money(hormiga)} en gastos hormiga`;
 
-  const balEl = document.getElementById('kpi-balance');
-  balEl.textContent = `${money(balanceReal)}`;
-  balEl.className = `fv-amount text-2xl font-bold mt-1 ${balanceReal >= 0 ? 'text-white' : 'text-rose-400'}`;
+  // Dinero disponible = saldo real de tus cuentas hoy (incluye los saldos iniciales).
+  // Flujo del mes = ingresos − egresos del mes: puede ser negativo sin que te falte dinero.
+  const flujoMes = ingresos - egresos;
+  const { propias, total: dinero } = calcDineroEnCuentas();
+  const hayCuentas = propias.length > 0;
+  const valorPrincipal = hayCuentas ? dinero : balanceReal;
 
-  const subSaldo = previousMonthsCarryover !== 0
-    ? `Incluye ${money(previousMonthsCarryover)} de saldo anterior (${pctAhorro}% disp.)`
-    : `Tasa de ahorro: ${pctAhorro}%`;
+  document.getElementById('kpi-balance-titulo').textContent = hayCuentas ? 'Dinero disponible' : 'Balance Disponible Real';
+  const balEl = document.getElementById('kpi-balance');
+  balEl.textContent = `${money(valorPrincipal)}`;
+  balEl.className = `fv-amount text-2xl font-bold mt-1 ${valorPrincipal >= 0 ? 'text-white' : 'text-rose-400'}`;
+
+  const flujoEl = document.getElementById('kpi-flujo');
+  flujoEl.textContent = `Flujo del mes: ${flujoMes < 0 ? '−' : '+'}${money(Math.abs(flujoMes))}`;
+  flujoEl.className = `fv-amount text-[11px] mt-1 ${flujoMes < 0 ? 'text-rose-400' : 'text-emerald-400'}`;
+
+  const subSaldo = hayCuentas
+    ? `Hoy, en ${propias.length} cuenta(s) • Tasa de ahorro: ${pctAhorro}%`
+    : previousMonthsCarryover !== 0
+      ? `Incluye ${money(previousMonthsCarryover)} de saldo anterior (${pctAhorro}% disp.)`
+      : `Tasa de ahorro: ${pctAhorro}%`;
   document.getElementById('kpi-ahorro-pct').textContent = subSaldo;
 
   document.getElementById('kpi-hormiga').textContent = `${money(hormiga)}`;
@@ -1757,6 +1804,7 @@ async function loadCuentas() {
   renderTarjetasModulo();
   renderProximosPagos();
   renderMetas();
+  renderResumenKPIs(); // "Dinero disponible" del Resumen usa estos saldos
 }
 
 // --- Compras en cuotas ---
@@ -1880,6 +1928,15 @@ function formatFechaCorta(iso) {
   return new Date(iso + 'T00:00:00').toLocaleDateString(FV_LOCALE, { day: 'numeric', month: 'short' });
 }
 
+// Dinero real de hoy: débito, billetera y efectivo (sin crédito, metas ni pozos).
+// Las billeteras vinculadas (ej. Yape → BCP) no se cuentan dos veces: su saldo ya está en la cuenta de banco.
+function calcDineroEnCuentas() {
+  const propias = cuentasCache.filter(c =>
+    c.activa && !['Crédito', 'Ahorro', 'Pozo'].includes(c.tipo) && cuentasEstado[c.id] && !cuentasEstado[c.id].vinculadaA);
+  const total = propias.reduce((a, c) => a + cuentasEstado[c.id].saldo, 0);
+  return { propias, total };
+}
+
 function renderTarjetasModulo() {
   const resumenEl = document.getElementById('tarjetas-resumen');
   const creditoEl = document.getElementById('tarjetas-credito-list');
@@ -1890,8 +1947,7 @@ function renderTarjetasModulo() {
   const creditos = activas.filter(c => c.tipo === 'Crédito');
   const otras = activas.filter(c => c.tipo !== 'Crédito' && c.tipo !== 'Ahorro');
 
-  const propias = otras.filter(c => !cuentasEstado[c.id].vinculadaA && c.tipo !== 'Pozo'); // las vinculadas no se cuentan dos veces; el pozo no es solo tuyo
-  const totalDinero = propias.reduce((a, c) => a + cuentasEstado[c.id].saldo, 0);
+  const { propias, total: totalDinero } = calcDineroEnCuentas();
   const totalUsado = creditos.reduce((a, c) => a + cuentasEstado[c.id].usado, 0);
   const totalLimite = creditos.reduce((a, c) => a + (Number(c.limite_credito) || 0), 0);
   const proximos = creditos

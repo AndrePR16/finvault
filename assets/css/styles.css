@@ -311,3 +311,8 @@ html.light .fv-pin-key { color: #1E293B; background: #FFFFFF; border-color: #DCE
 html.light .fv-pin-key:hover, html.light .fv-pin-key:active { background: #E6F0FC; }
 @keyframes fv-shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-8px); } 40%,80% { transform: translateX(8px); } }
 .fv-shake { animation: fv-shake .35s; }
+
+/* Pantalla de carga inicial */
+#boot-screen.hidden { display: none; }
+.fv-boot-logo { animation: fv-boot-pulse 1.2s ease-in-out infinite; }
+@keyframes fv-boot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
