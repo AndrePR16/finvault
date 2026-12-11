@@ -578,6 +578,7 @@ fvAdd([
   ['Snacks / Café', 'Snacks / Coffee', 'Lanches / Café'],
   ['Pasajes / Taxi corto', 'Fares / Short taxi', 'Passagens / Táxi curto'],
   ['Antojos / Delivery menor', 'Treats / Small delivery', 'Vontades / Delivery pequeno'],
+  ['Deporte / Cancha', 'Sports / Court rental', 'Esporte / Quadra'],
   ['Cuota Deuda', 'Debt Installment', 'Parcela de Dívida'],
   ['Préstamo Bancario', 'Bank Loan', 'Empréstimo Bancário'],
   ['Préstamo Familiar / Directo', 'Family / Personal Loan', 'Empréstimo Familiar / Direto'],
