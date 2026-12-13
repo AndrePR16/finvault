@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121101" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121102" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121101" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121102" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -1652,6 +1652,11 @@
               <input type="number" min="1" max="31" id="cuenta-dia-pago" class="fv-input" />
             </div>
           </div>
+          <div>
+            <label class="fv-label" for="cuenta-facturado">De ese monto, ¿cuánto ya está facturado y por pagar? (S/)</label>
+            <input type="number" step="0.01" min="0" id="cuenta-facturado" value="0" class="fv-input" />
+            <p class="text-[11px] text-slate-500 mt-1">Lo que aparece en tu último estado de cuenta y aún no pagas. Si todo lo que debes son compras hechas después del último cierre, déjalo en 0: se cobrará en el próximo cierre.</p>
+          </div>
         </div>
         <div class="flex justify-between gap-2 pt-2">
           <button type="button" id="cuenta-archivar-btn" onclick="archivarCuenta()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs border border-rose-500/30">Archivar</button>
@@ -2080,10 +2085,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121101"></script>
+  <script src="assets/js/i18n.js?v=2026121102"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121101"></script>
-  <script src="assets/js/app.js?v=2026121101"></script>
+  <script src="assets/js/config.js?v=2026121102"></script>
+  <script src="assets/js/app.js?v=2026121102"></script>
 </body>
 
 </html>

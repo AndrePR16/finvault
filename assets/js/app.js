@@ -1775,9 +1775,15 @@ async function loadCuentas() {
   comprasEnCuotas = [];
   cuentasCache.forEach(c => {
     const ciclo = c.tipo === 'Crédito' ? calcCicloTarjeta(c, today) : null;
+    // Crédito: el monto inicial se cobra en el próximo cierre, salvo la parte que ya estaba facturada.
+    // Si la tarjeta se registró antes del último cierre, todo su monto inicial ya entró a ese cierre.
+    const inicial = Number(c.saldo_inicial) || 0;
+    const facturado = c.saldo_facturado == null ? inicial : Math.min(inicial, Number(c.saldo_facturado) || 0);
+    const registrada = c.created_at ? toISO(new Date(c.created_at)) : '';
+    const inicialAlCorte = ciclo && registrada > ciclo.corte ? facturado : inicial;
     cuentasEstado[c.id] = {
-      saldo: Number(c.saldo_inicial) || 0,   // para crédito: monto usado
-      usadoAlCorte: Number(c.saldo_inicial) || 0,
+      saldo: inicial,   // para crédito: monto usado
+      usadoAlCorte: inicialAlCorte,
       pagosDespuesCorte: 0,
       movs: 0,
       ciclo
@@ -2171,6 +2177,8 @@ function openCuentaModal(editId = '') {
     document.getElementById('cuenta-limite').value = c.limite_credito ?? '';
     document.getElementById('cuenta-dia-corte').value = c.dia_corte ?? '';
     document.getElementById('cuenta-dia-pago').value = c.dia_pago ?? '';
+    // Tarjetas creadas antes de este campo: todo su monto inicial se tomaba como ya facturado.
+    document.getElementById('cuenta-facturado').value = c.saldo_facturado ?? (c.tipo === 'Crédito' ? (c.saldo_inicial ?? 0) : 0);
   }
   onCuentaTipoChange();
   if (c?.cuenta_vinculada_id) {
@@ -2203,6 +2211,11 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
   const vinculo = tipo === 'Billetera' ? (document.getElementById('cuenta-vinculada').value || null) : null;
   const tenia = editId ? cuentasCache.find(x => x.id === editId)?.cuenta_vinculada_id : null;
   if (vinculo || tenia) payload.cuenta_vinculada_id = vinculo;
+  // Tarjeta de crédito: parte del monto usado que ya está en el estado de cuenta (por pagar).
+  if (esCredito) {
+    const facturado = Math.max(0, Number(document.getElementById('cuenta-facturado').value) || 0);
+    payload.saldo_facturado = Math.min(facturado, Math.max(0, payload.saldo_inicial));
+  }
 
   const { error } = editId
     ? await sb.from('cuentas').update(payload).eq('id', editId)
@@ -2210,6 +2223,10 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
   if (error) {
     if (/cuenta_vinculada_id/.test(error.message)) {
       showNotifyModal('Para vincular una billetera primero corre el script 07_billetera_vinculada.sql en Supabase.', 'Falta un paso', 'error');
+      return;
+    }
+    if (/saldo_facturado/.test(error.message)) {
+      showNotifyModal('Para guardar tarjetas de crédito primero corre el script 16_saldo_facturado.sql en Supabase.', 'Falta un paso', 'error');
       return;
     }
     showNotifyModal('Error al guardar la cuenta: ' + error.message, 'Error', 'error');

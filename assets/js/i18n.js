@@ -502,6 +502,8 @@ fvAdd([
   ['Metas cumplidas', 'Goals reached', 'Metas cumpridas'],
   ['Dinero en cuentas', 'Money in accounts', 'Dinheiro em contas'],
   ['Dinero disponible', 'Available money', 'Dinheiro disponível'],
+  ['De ese monto, ¿cuánto ya está facturado y por pagar? (S/)', 'Of that amount, how much is already billed and due? (S/)', 'Desse valor, quanto já está faturado e a pagar? (S/)'],
+  ['Lo que aparece en tu último estado de cuenta y aún no pagas. Si todo lo que debes son compras hechas después del último cierre, déjalo en 0: se cobrará en el próximo cierre.', 'What appears on your last statement and you have not paid yet. If everything you owe is from purchases after the last closing date, leave it at 0: it will be billed at the next closing.', 'O que aparece na sua última fatura e ainda não pagou. Se tudo o que deve são compras feitas depois do último fechamento, deixe 0: será cobrado no próximo fechamento.'],
   ['Mantenimiento de Categorías', 'Category Maintenance', 'Manutenção de Categorias'],
   ['Clasificaciones y categorías que ven todos los usuarios al registrar ingresos y gastos', 'Classifications and categories all users see when recording income and expenses', 'Classificações e categorias que todos os usuários veem ao registrar receitas e gastos'],
   ['Agregar categoría', 'Add category', 'Adicionar categoria'],
