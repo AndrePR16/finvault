@@ -239,10 +239,12 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
     return;
   }
   sessionStorage.setItem('fv-pin-saltar', '1'); // recién entró con su contraseña
+  marcarActividad(true); // la sesión recién empieza: no cuenta como inactiva
   await checkSession();
 });
 
 async function logout() {
+  localStorage.removeItem(FV_ACTIVIDAD_KEY);
   ocultarBloqueoPin();
   stopSessionTracking();
   detenerTiempoReal();
@@ -255,8 +257,61 @@ function ocultarPantallaCarga() {
   document.getElementById('boot-screen')?.classList.add('hidden');
 }
 
+// --- Cierre de sesión por inactividad ---------------------------------------
+// Si la app no se usa durante este tiempo (cerrada o en segundo plano), al volver pide contraseña.
+const FV_INACTIVIDAD_MIN = 30;
+const FV_ACTIVIDAD_KEY = 'fv-ultima-actividad';
+let fvActividadGuardada = 0;
+
+function marcarActividad(forzar = false) {
+  const ahora = Date.now();
+  if (!forzar && ahora - fvActividadGuardada < 15000) return; // como mucho cada 15 s
+  fvActividadGuardada = ahora;
+  localStorage.setItem(FV_ACTIVIDAD_KEY, String(ahora));
+}
+
+function sesionVencidaPorInactividad() {
+  const ultima = Number(localStorage.getItem(FV_ACTIVIDAD_KEY)) || 0;
+  return ultima > 0 && Date.now() - ultima > FV_INACTIVIDAD_MIN * 60000;
+}
+
+async function cerrarSesionPorInactividad() {
+  localStorage.removeItem(FV_ACTIVIDAD_KEY);
+  ocultarBloqueoPin();
+  stopSessionTracking();
+  detenerTiempoReal();
+  await sb.auth.signOut();
+  currentUserProfile = null;
+  await checkSession();
+  const ok = document.getElementById('login-ok');
+  if (ok) { ok.textContent = 'Tu sesión se cerró por inactividad. Vuelve a ingresar.'; ok.classList.remove('hidden'); }
+}
+
+['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev =>
+  document.addEventListener(ev, () => {
+    if (!document.getElementById('app-screen')?.classList.contains('hidden')) marcarActividad();
+  }, { passive: true, capture: true }));
+
+document.addEventListener('visibilitychange', async () => {
+  const enApp = !document.getElementById('app-screen')?.classList.contains('hidden');
+  if (!enApp) return;
+  if (document.hidden) { marcarActividad(true); return; }
+  if (sesionVencidaPorInactividad()) await cerrarSesionPorInactividad();
+});
+
+// Con la app abierta pero sin tocarla, también se cierra.
+setInterval(() => {
+  const enApp = !document.getElementById('app-screen')?.classList.contains('hidden');
+  if (enApp && !document.hidden && sesionVencidaPorInactividad()) cerrarSesionPorInactividad();
+}, 60000);
+
 async function checkSession() {
   const { data: { session } } = await sb.auth.getSession();
+  if (session && sesionVencidaPorInactividad()) {
+    await cerrarSesionPorInactividad(); // vuelve a llamar a checkSession, ya sin sesión
+    return;
+  }
+  if (session) marcarActividad(true);
   if (session) {
     // Primero se lee el perfil: si tiene clave temporal, la app nunca se muestra
     await loadUserProfile(session);
@@ -691,7 +746,7 @@ function renderResumenKPIs() {
   document.getElementById('kpi-balance-titulo').textContent = hayCuentas ? 'Dinero disponible' : 'Balance Disponible Real';
   const balEl = document.getElementById('kpi-balance');
   balEl.textContent = `${money(valorPrincipal)}`;
-  balEl.className = `fv-amount text-2xl font-bold mt-1 ${valorPrincipal >= 0 ? 'text-white' : 'text-rose-400'}`;
+  balEl.className = `fv-amount text-2xl font-bold mt-1 ${valorPrincipal >= 0 ? 'fv-kpi-dinero' : 'text-rose-400'}`;
 
   const flujoEl = document.getElementById('kpi-flujo');
   flujoEl.textContent = `Flujo del mes: ${flujoMes < 0 ? '−' : '+'}${money(Math.abs(flujoMes))}`;
