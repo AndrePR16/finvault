@@ -316,3 +316,7 @@ html.light .fv-pin-key:hover, html.light .fv-pin-key:active { background: #E6F0F
 #boot-screen.hidden { display: none; }
 .fv-boot-logo { animation: fv-boot-pulse 1.2s ease-in-out infinite; }
 @keyframes fv-boot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+/* Resumen: "Dinero disponible" en azul, distinto del verde de ingresos */
+.fv-kpi-dinero { color: #60A5FA; }
+html.light .fv-kpi-dinero { color: #1D4ED8; }
