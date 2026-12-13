@@ -533,6 +533,10 @@ grant execute on function public.catalogo_renombrar_clasificacion(text, text, te
 grant execute on function public.catalogo_editar_categoria(text, text, text, text, text) to authenticated;
 grant select, insert, update, delete on public.catalogo_categorias to authenticated;
 
+-- Tarjeta de crédito: parte del monto inicial ya facturada (16)
+alter table public.cuentas add column if not exists saldo_facturado numeric(12,2)
+  check (saldo_facturado is null or saldo_facturado >= 0);
+
 -- Permisos para tablas futuras (15)
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
 alter default privileges in schema public grant usage, select on sequences to authenticated;
