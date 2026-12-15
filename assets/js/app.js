@@ -763,6 +763,17 @@ function renderResumenKPIs() {
   document.getElementById('kpi-hormiga-sub').textContent = `${pctHormiga}% de los egresos (descontado del balance)`;
 }
 
+// Vuelve los filtros a su valor inicial (fechas vacías, listas en su primera opción) y refresca la lista.
+function limpiarFiltros(ids, alTerminar) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.tagName === 'SELECT') el.selectedIndex = 0;
+    else el.value = '';
+  });
+  if (typeof alTerminar === 'function') alTerminar();
+}
+
 function resetHistorialPage() {
   historialCurrentPage = 1;
   renderResumenHistorial();
