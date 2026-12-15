@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121202" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121301" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121202" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121301" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -524,12 +524,15 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-semibold text-white">Historial Consolidado (Movimientos, Recurrentes y Cuotas)</h3>
               <div class="flex flex-wrap items-center gap-2">
+                <label for="resumen-filter-origen" class="text-[11px] text-slate-400">🔎 Filtrar:</label>
                 <select id="resumen-filter-origen" onchange="resetHistorialPage()" class="fv-input-sm">
                   <option value="Todos">Todos los orígenes</option>
                   <option value="Movimiento">Movimientos</option>
                   <option value="Recurrente">Pagos Recurrentes</option>
                   <option value="Deuda">Cuotas / Deudas</option>
                 </select>
+                <button type="button" onclick="limpiarFiltros(['resumen-filter-origen'], resetHistorialPage)" title="Limpiar filtros"
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
                 <div class="flex items-center gap-1.5">
                   <label for="resumen-page-size" class="text-[11px] text-slate-400">Mostrar:</label>
                   <select id="resumen-page-size" onchange="resetHistorialPage()" class="fv-input-sm">
@@ -590,13 +593,15 @@
           <div class="fv-card p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3">
               <div class="flex items-center gap-2">
-                <label for="mov-filter-tipo" class="text-xs text-slate-400">Tipo:</label>
+                <label for="mov-filter-tipo" class="text-xs text-slate-400">🔎 Filtrar por tipo:</label>
                 <select id="mov-filter-tipo" onchange="resetMovPage()" class="fv-input-sm">
                   <option value="Todos">Todos</option>
                   <option value="Egreso">Egreso</option>
                   <option value="Ingreso">Ingreso</option>
                   <option value="Transferencia">Transferencias</option>
                 </select>
+                <button type="button" onclick="limpiarFiltros(['mov-filter-tipo'], resetMovPage)" title="Limpiar filtros"
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
               </div>
               <div class="flex items-center gap-1.5">
                 <label for="mov-page-size" class="text-xs text-slate-400">Mostrar:</label>
@@ -657,6 +662,11 @@
           <!-- TAB 1: PAGOS RECURRENTES -->
           <div id="tab-panel-recurrentes" class="space-y-4">
             <div class="fv-card p-3.5 flex flex-wrap items-end justify-between gap-3">
+              <div class="basis-full flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold text-slate-300">🔎 Filtros <span class="font-normal text-slate-400">· se aplican al instante</span></p>
+                <button type="button" onclick="limpiarFiltros(['rec-filter-desde', 'rec-filter-hasta', 'rec-filter-tipo', 'rec-filter-cat'], resetRecPage)" title="Limpiar filtros"
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+              </div>
               <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
                 <div>
                   <label class="fv-label">Desde (Día/Venc.)</label>
@@ -729,6 +739,11 @@
 
             <!-- Filtros, Paginación y Botón Nueva Deuda -->
             <div class="fv-card p-3.5 flex flex-wrap items-end justify-between gap-3">
+              <div class="basis-full flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold text-slate-300">🔎 Filtros <span class="font-normal text-slate-400">· se aplican al instante</span></p>
+                <button type="button" onclick="limpiarFiltros(['deuda-filter-desde', 'deuda-filter-hasta', 'deuda-filter-estado', 'deuda-filter-cat'], resetDeudaPage)" title="Limpiar filtros"
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+              </div>
               <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
                 <div>
                   <label class="fv-label">Desde (Venc.)</label>
@@ -2085,10 +2100,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121202"></script>
+  <script src="assets/js/i18n.js?v=2026121301"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121202"></script>
-  <script src="assets/js/app.js?v=2026121202"></script>
+  <script src="assets/js/config.js?v=2026121301"></script>
+  <script src="assets/js/app.js?v=2026121301"></script>
 </body>
 
 </html>
