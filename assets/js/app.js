@@ -76,6 +76,21 @@ function aplicarCatalogo(filas) {
   reemplazar(CATALOGO_MOVIMIENTOS.Egreso, armar('Egreso'));
   reemplazar(CATALOGO_MOVIMIENTOS.Ingreso, armar('Ingreso'));
   reemplazar(CATALOGO_POZO_INGRESO, armar('Pozo'));
+  llenarCategoriasDeuda();
+}
+
+// Las categorías de Deudas salen de Egreso > Cuota Deuda (así lo que agrega el Superadmin aparece también aquí).
+function llenarCategoriasDeuda() {
+  const cats = CATALOGO_MOVIMIENTOS.Egreso['Cuota Deuda'] || [];
+  const opciones = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  const form = document.getElementById('deuda-categoria');
+  if (form) form.innerHTML = opciones;
+  const filtro = document.getElementById('deuda-filter-cat');
+  if (filtro) {
+    const elegido = filtro.value;
+    filtro.innerHTML = '<option value="Todas">Todas</option>' + opciones;
+    filtro.value = [...filtro.options].some(o => o.value === elegido) ? elegido : 'Todas';
+  }
 }
 
 // Si un registro antiguo usa una categoría oculta o renombrada, se agrega a la lista para no perderla al editar.
@@ -1260,6 +1275,7 @@ function renderDeudasGlobalProgress() {
 
 function openDeudaModal(editId = '') {
   document.getElementById('deuda-form').reset();
+  llenarCategoriasDeuda();
   document.getElementById('deuda-edit-id').value = editId;
 
   if (editId) {
@@ -1267,6 +1283,7 @@ function openDeudaModal(editId = '') {
     if (!d) return;
     document.getElementById('deuda-modal-title').textContent = 'Editar Deuda';
     document.getElementById('deuda-nombre').value = d.nombre;
+    fvAsegurarOpcion('deuda-categoria', d.categoria);
     document.getElementById('deuda-categoria').value = d.categoria;
     document.getElementById('deuda-vencimiento').value = d.fecha_vencimiento || '';
     document.getElementById('deuda-total').value = d.monto_total;
