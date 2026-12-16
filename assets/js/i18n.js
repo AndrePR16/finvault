@@ -985,6 +985,15 @@ fvAdd([
   ['Sin conexión: puedes ver la app, pero los cambios no se guardarán hasta que vuelva internet.', 'Offline: you can view the app, but changes won\'t be saved until you\'re back online.', 'Sem conexão: você pode ver o app, mas as alterações não serão salvas até a internet voltar.']
 ]);
 fvAdd([
+  ['Gasto', 'Expense', 'Gasto'],
+  ['Transferir', 'Transfer', 'Transferir'],
+  ['Dividir', 'Split', 'Dividir'],
+  ['Inicio', 'Home', 'Início'],
+  ['Cuentas', 'Accounts', 'Contas'],
+  ['Más', 'More', 'Mais'],
+  ['Registrar movimiento', 'Record transaction', 'Registrar movimentação']
+]);
+fvAdd([
   ['Calendario', 'Calendar', 'Calendário'],
   ['Calendario de gastos', 'Spending calendar', 'Calendário de gastos'],
   ['Lo que gastaste cada día del mes elegido y los pagos que vienen. Toca un día para ver el detalle.', 'What you spent each day of the selected month and upcoming payments. Tap a day to see the details.', 'O que você gastou em cada dia do mês escolhido e os próximos pagamentos. Toque em um dia para ver os detalhes.'],

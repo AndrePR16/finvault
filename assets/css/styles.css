@@ -320,3 +320,40 @@ html.light .fv-pin-key:hover, html.light .fv-pin-key:active { background: #E6F0F
 /* Resumen: "Dinero disponible" en azul, distinto del verde de ingresos */
 .fv-kpi-dinero { color: #60A5FA; }
 html.light .fv-kpi-dinero { color: #1D4ED8; }
+
+/* ===== Rediseño 2026-12: iconos de línea, tarjeta principal, accesos rápidos, barra inferior y aviso breve ===== */
+.fv-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
+.fv-svg { display: block; flex-shrink: 0; }
+.fv-num { font-variant-numeric: tabular-nums; }
+.fv-res-top { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) { .fv-res-top { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.fv-hero { background: #13244A; border: 1px solid #23396B; border-radius: 20px; padding: 18px; }
+.fv-hero-label { color: #BFD3F5; }
+.fv-hero-monto { font-size: 2rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fv-hero-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.fv-hero-sub { background: rgba(6, 14, 32, 0.45); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+html.light .fv-hero { background: #DCEAFE; border-color: #BBD3F7; }
+html.light .fv-hero-label { color: #334155; }
+html.light .fv-hero-sub { background: #FFFFFF; }
+.fv-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.fv-quick-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 64px; padding: 10px 4px; border-radius: 14px; font-size: 11px; font-weight: 500; background: #111A2E; border: 1px solid #1E2A44; color: #E5ECF6; transition: border-color .15s; }
+.fv-quick-btn:hover { border-color: #3B82F6; }
+html.light .fv-quick-btn { background: #E6F0FC; border-color: #C9DBF3; color: #0F172A; }
+.fv-bnav { display: none; }
+@media (max-width: 767px) {
+  .fv-bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: #0E1628; border-top: 1px solid #1E2A44; }
+  #app-screen { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+.fv-bnav-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 0; font-size: 10px; color: #94A3B8; background: none; border: 0; }
+.fv-bnav-item.active { color: #60A5FA; }
+.fv-bnav-fab { width: 54px; height: 54px; margin-top: -22px; border-radius: 18px; border: 0; background: #2563EB; color: #FFFFFF; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(37, 99, 235, 0.45); }
+html.light .fv-bnav { background: #FFFFFF; border-top-color: #D3E3F8; }
+html.light .fv-bnav-item { color: #475569; }
+html.light .fv-bnav-item.active { color: #1D4ED8; }
+.fv-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 80; width: min(92vw, 420px); display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #E5ECF6; color: #0B1220; font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+@media (min-width: 768px) { .fv-toast { bottom: 24px; } }
+.fv-toast.hidden { display: none; }
+html.light .fv-toast { background: #0F172A; color: #F1F5F9; }
+.fv-toast-ok { color: #047857; }
+html.light .fv-toast-ok { color: #34D399; }
+.fv-btn-ico { display: inline-flex; align-items: center; gap: 6px; }
