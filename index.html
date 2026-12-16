@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121601" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121602" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121601" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121602" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -42,7 +42,8 @@
 
   <!-- PANTALLA DE LOGIN -->
   <section id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4">
-    <div class="fv-card w-full max-w-sm p-6 space-y-6">
+    <div class="fv-auth-wrap">
+    <div class="fv-card w-full max-w-sm p-6 space-y-6 fv-auth-login">
       <div class="flex items-center gap-3">
         <div
           class="fv-logo w-11 h-11 rounded-xl flex items-center justify-center font-bold text-lg">
@@ -84,6 +85,21 @@
         <p id="login-ok" class="text-xs text-emerald-500 hidden"></p>
         <button type="submit" class="w-full fv-btn-blue py-2.5">Ingresar</button>
       </form>
+      <p class="text-[11px] text-slate-400 text-center">¿Aún no tienes cuenta? Pide tu acceso al administrador.</p>
+    </div>
+
+    <!-- Presentación -->
+    <div class="fv-auth-intro">
+      <h2 class="fv-auth-titulo">Tus finanzas claras, en un solo lugar</h2>
+      <p class="text-sm text-slate-400 mt-2">Registra tus gastos e ingresos en segundos y mira cuánto dinero tienes de verdad, tarjeta por tarjeta.</p>
+      <div class="fv-auth-lista">
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="card" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Cuentas y tarjetas</p><p class="text-xs text-slate-400">Saldos, fechas de corte y pago, Yape y Plin vinculados a su banco.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="chart" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Reportes y presupuestos</p><p class="text-xs text-slate-400">En qué se va tu dinero cada mes, con avisos antes de pasarte.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="users" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Gastos entre amigos</p><p class="text-xs text-slate-400">Divide una cuenta y lleva lo que te deben y lo que debes.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="shield" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Tus datos son solo tuyos</p><p class="text-xs text-slate-400">Cada usuario ve únicamente su información, con bloqueo por PIN.</p></div></div>
+      </div>
+      <p class="text-[11px] text-slate-400 fv-auth-legal"><a href="terminos.html" class="hover:underline">Términos de uso</a> · <a href="privacidad.html" class="hover:underline">Política de privacidad</a></p>
+    </div>
     </div>
   </section>
 
@@ -296,6 +312,7 @@
     <div id="fv-toast" class="fv-toast hidden" role="status" aria-live="polite">
       <span class="fv-ico fv-toast-ok" data-ico="check"></span>
       <span id="fv-toast-msg" class="flex-1"></span>
+      <button type="button" id="fv-toast-btn" class="fv-toast-btn hidden"></button>
     </div>
 
     <!-- LAYOUT CON SIDEBAR IZQUIERDO COLAPSABLE -->
@@ -412,6 +429,9 @@
             </div>
             <button type="button" onclick="openResumenCompartir()" class="fv-btn-secondary fv-btn-ico"><span class="fv-ico" data-ico="share"></span> <span>Compartir resumen</span></button>
           </div>
+
+          <!-- Primeros pasos (solo usuarios nuevos) -->
+          <div id="primeros-pasos" class="fv-card p-4 hidden"></div>
 
           <!-- Registro rápido por texto -->
           <div class="fv-card p-3 space-y-2">
@@ -2125,10 +2145,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121601"></script>
+  <script src="assets/js/i18n.js?v=2026121602"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121601"></script>
-  <script src="assets/js/app.js?v=2026121601"></script>
+  <script src="assets/js/config.js?v=2026121602"></script>
+  <script src="assets/js/app.js?v=2026121602"></script>
 </body>
 
 </html>

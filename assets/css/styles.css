@@ -357,3 +357,30 @@ html.light .fv-toast { background: #0F172A; color: #F1F5F9; }
 .fv-toast-ok { color: #047857; }
 html.light .fv-toast-ok { color: #34D399; }
 .fv-btn-ico { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ===== Rediseño etapa 2: deshacer, primeros pasos, pantallas vacías y presentación ===== */
+.fv-toast-btn { background: none; border: 0; padding: 6px 4px; font-size: 13px; font-weight: 600; color: #1D4ED8; cursor: pointer; }
+html.light .fv-toast-btn { color: #93C5FD; }
+.fv-toast-btn.hidden { display: none; }
+.fv-vacio { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 12px; text-align: center; }
+.fv-paso { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid #1E2A44; background: rgba(15, 23, 42, 0.5); }
+html.light .fv-paso { border-color: #C9DBF3; background: #FFFFFF; }
+.fv-paso-num { width: 28px; height: 28px; border-radius: 999px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #94A3B8; border: 1px solid #33456A; }
+.fv-paso-ok .fv-paso-num { background: #059669; border-color: #059669; color: #FFFFFF; }
+.fv-paso-ok p { opacity: .75; }
+.fv-auth-wrap { width: 100%; max-width: 980px; display: grid; gap: 28px; justify-items: center; align-items: center; }
+.fv-auth-intro { max-width: 440px; width: 100%; padding: 4px 6px; }
+.fv-auth-titulo { font-size: 1.6rem; line-height: 1.2; font-weight: 700; color: #F1F5F9; letter-spacing: -0.01em; }
+html.light .fv-auth-titulo { color: #0F172A; }
+.fv-auth-lista { display: grid; gap: 14px; margin-top: 20px; }
+.fv-auth-item { display: flex; gap: 12px; align-items: flex-start; }
+.fv-auth-ico { width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(59, 130, 246, 0.15); color: #60A5FA; }
+html.light .fv-auth-ico { background: #DCEAFE; color: #1D4ED8; }
+.fv-auth-intro a { color: #60A5FA; }
+html.light .fv-auth-intro a { color: #1D4ED8; }
+@media (min-width: 900px) {
+  .fv-auth-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fv-auth-intro { order: -1; justify-self: start; }
+  .fv-auth-titulo { font-size: 2.2rem; }
+}
+.fv-auth-legal { margin-top: 20px; }

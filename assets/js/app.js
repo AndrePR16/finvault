@@ -188,15 +188,75 @@ function accionRapida(tipo) {
 
 // Aviso breve abajo de la pantalla
 let fvToastTimer = null;
-function showToast(mensaje) {
+function showToast(mensaje, accion = null) {
   const box = document.getElementById('fv-toast');
   const msg = document.getElementById('fv-toast-msg');
+  const btn = document.getElementById('fv-toast-btn');
   if (!box || !msg) return false;
   msg.textContent = mensaje;
+  if (btn) {
+    btn.classList.toggle('hidden', !accion);
+    btn.textContent = accion?.texto || '';
+    btn.onclick = accion ? () => { box.classList.add('hidden'); accion.fn(); } : null;
+  }
   box.classList.remove('hidden');
   clearTimeout(fvToastTimer);
-  fvToastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+  fvToastTimer = setTimeout(() => box.classList.add('hidden'), accion ? 6000 : 3200);
   return true;
+}
+
+// Mensaje de lista vacía con un botón que dice qué hacer
+function fvVacio(texto, boton = '', accion = '', extra = '') {
+  return `<div class="fv-vacio ${extra}">
+    <p class="text-xs text-slate-400">${texto}</p>
+    ${boton ? `<button type="button" onclick="${accion}" class="fv-btn-primary">${boton}</button>` : ''}
+  </div>`;
+}
+
+// ---- Primeros pasos (usuarios nuevos): cuenta, primer movimiento y presupuesto ----
+let fvTieneMovimientos = null;
+function fvClavePasos() { return `fv-pasos-ocultos-${currentUserProfile?.user_id || ''}`; }
+function ocultarPrimerosPasos() {
+  localStorage.setItem(fvClavePasos(), '1');
+  document.getElementById('primeros-pasos')?.classList.add('hidden');
+}
+async function renderPrimerosPasos() {
+  const box = document.getElementById('primeros-pasos');
+  if (!box || !currentUserProfile) return;
+  if (currentUserProfile.rol === 'Superadmin' || localStorage.getItem(fvClavePasos())) { box.classList.add('hidden'); return; }
+  if (monthTransactions.length) fvTieneMovimientos = true;
+  if (fvTieneMovimientos === null) {
+    const { data } = await sb.from('transacciones').select('id').limit(1);
+    fvTieneMovimientos = !!(data && data.length);
+  }
+  const pasos = [
+    { ok: cuentasCache.some(c => c.activa), titulo: 'Agrega tu primera cuenta', texto: 'Banco, tarjeta, Yape o efectivo, con su saldo de hoy.', boton: 'Agregar cuenta', accion: "switchModule('mod-tarjetas'); openCuentaModal()" },
+    { ok: fvTieneMovimientos, titulo: 'Registra tu primer gasto', texto: 'O un ingreso. También puedes escribirlo en Registro rápido.', boton: 'Registrar', accion: 'openNewMovementModal()' },
+    { ok: presupuestosCache.length > 0, titulo: 'Ponte un presupuesto del mes', texto: 'Te avisamos al llegar al 80% y al 100%.', boton: 'Crear presupuesto', accion: "switchModule('mod-presupuestos'); openPresupuestoModal()" }
+  ];
+  const hechos = pasos.filter(p => p.ok).length;
+  if (hechos === pasos.length) { box.classList.add('hidden'); return; }
+  const siguiente = pasos.findIndex(p => !p.ok);
+  box.innerHTML = `
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <p class="text-[11px] font-semibold text-blue-400">PRIMEROS PASOS · ${hechos} DE ${pasos.length}</p>
+        <h3 class="text-base font-bold text-white mt-0.5">Configura FinVault en 3 pasos</h3>
+      </div>
+      <button type="button" onclick="ocultarPrimerosPasos()" class="text-xs text-slate-400 hover:text-white">Ocultar</button>
+    </div>
+    <div class="space-y-2 mt-3">
+      ${pasos.map((p, i) => `
+        <div class="fv-paso ${p.ok ? 'fv-paso-ok' : ''}">
+          <span class="fv-paso-num">${p.ok ? fvIcon('check', 14) : i + 1}</span>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-white">${p.titulo}</p>
+            <p class="text-[11px] text-slate-400">${p.texto}</p>
+          </div>
+          ${!p.ok && i === siguiente ? `<button type="button" onclick="${p.accion}" class="fv-btn-primary shrink-0">${p.boton}</button>` : ''}
+        </div>`).join('')}
+    </div>`;
+  box.classList.remove('hidden');
 }
 
 function showNotifyModal(message, title = 'Listo', type = 'success') {
@@ -737,17 +797,27 @@ document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
   );
 });
 
+async function restaurarTransaccion(copia) {
+  const { error } = await sb.from('transacciones').insert([copia]);
+  if (error) { showNotifyModal('No se pudo deshacer: ' + error.message, 'Error', 'error'); return; }
+  Promise.all([loadMonthTransactions(), loadDeudas(), loadPrestamos()]);
+  showToast('Registro restaurado.');
+}
+
 function deleteTransaction(id) {
   showConfirmModal(
     '¿Estás seguro de eliminar este registro? Si corresponde a una cuota de deuda, se revertirá el saldo pagado.',
     async () => {
+      // Se guarda una copia para poder deshacer
+      const { data: copia } = await sb.from('transacciones').select('*').eq('id', id).maybeSingle();
       const { error } = await sb.from('transacciones').delete().eq('id', id);
       if (error) {
         showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error');
         return;
       }
       Promise.all([loadMonthTransactions(), loadDeudas(), loadPrestamos()]);
-      showNotifyModal('Se eliminó el registro correctamente.', 'Registro Eliminado');
+      const deshacer = copia ? { texto: 'Deshacer', fn: () => restaurarTransaccion(copia) } : null;
+      if (!showToast('Registro eliminado.', deshacer)) showNotifyModal('Se eliminó el registro correctamente.', 'Registro Eliminado');
     }
   );
 }
@@ -794,6 +864,7 @@ async function loadMonthTransactions() {
 }
 
 function renderResumenKPIs() {
+  renderPrimerosPasos();
   let ingresos = 0;
   let egresos = 0;
   let hormiga = 0;
@@ -902,7 +973,7 @@ function renderResumenHistorial() {
 
   const container = document.getElementById('resumen-historial-list');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay registros en este periodo.</p>';
+    container.innerHTML = fvVacio('No hay registros en este periodo.', '+ Registrar movimiento', 'openNewMovementModal()');
     return;
   }
 
@@ -975,7 +1046,7 @@ function renderMovimientosBandeja() {
 
   const container = document.getElementById('movimientos-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">No hay movimientos registrados para el filtro seleccionado.</p>';
+    container.innerHTML = fvVacio('No hay movimientos registrados para el filtro seleccionado.', '+ Registrar movimiento', 'openNewMovementModal()');
     return;
   }
 
@@ -1294,7 +1365,7 @@ function renderRecurrentesBandeja() {
 
   const container = document.getElementById('recurrentes-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay pagos recurrentes que coincidan con el filtro.</p>';
+    container.innerHTML = fvVacio('No hay pagos recurrentes que coincidan con el filtro.', '+ Nuevo pago recurrente', 'openRecurrenteModal()');
     return;
   }
 
@@ -1473,7 +1544,7 @@ function renderDeudasBandeja() {
 
   const container = document.getElementById('deudas-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay deudas registradas para el filtro seleccionado.</p>';
+    container.innerHTML = fvVacio('No hay deudas registradas para el filtro seleccionado.', '+ Nueva deuda', 'openDeudaModal()');
     return;
   }
 
@@ -1689,7 +1760,7 @@ function presupuestoFilaHtml(p, conAcciones) {
 
 function renderPresupuestos() {
   const avance = calcAvancePresupuestos();
-  const vacio = '<p class="text-xs text-slate-400 py-3 text-center">Aún no tienes presupuestos. Crea uno con "+ Nuevo presupuesto".</p>';
+  const vacio = fvVacio('Aún no tienes presupuestos. Te avisaremos al llegar al 80% y al 100%.', '+ Nuevo presupuesto', 'openPresupuestoModal()');
 
   const lista = document.getElementById('presupuestos-list');
   if (lista) lista.innerHTML = avance.length ? avance.map(p => presupuestoFilaHtml(p, true)).join('') : vacio;
@@ -2179,7 +2250,7 @@ function renderTarjetasModulo() {
   ].join('');
 
   if (!cuentasCache.length) {
-    const msg = `<p class="text-xs text-slate-400 py-4 text-center col-span-full">Aún no tienes cuentas. Crea tus tarjetas y cuentas con "+ Nueva cuenta".</p>`;
+    const msg = fvVacio('Aún no tienes cuentas. Agrega tus tarjetas, cuentas de banco, billeteras o efectivo.', '+ Nueva cuenta', 'openCuentaModal()', 'col-span-full');
     creditoEl.innerHTML = msg;
     cuentasEl.innerHTML = '';
     return;
