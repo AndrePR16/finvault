@@ -1705,6 +1705,7 @@ async function loadPresupuestos() {
   const { data, error } = await sb.from('presupuestos').select('*').order('created_at', { ascending: true });
   presupuestosCache = error ? [] : (data || []); // sin tabla todavía: la app sigue sin presupuestos
   renderPresupuestos();
+  renderPrimerosPasos(); // al crear el primer presupuesto, se marca el paso 3
 }
 
 function txCuentaParaPresupuesto(tx, p) {
