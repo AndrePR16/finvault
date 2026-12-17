@@ -130,7 +130,138 @@ function initDefaultDates() {
   });
 }
 
+// ============================================================================
+// ICONOS DE LÍNEA (reemplazan a los emojis en menús y botones)
+// ============================================================================
+const FV_ICONOS = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  chart: '<path d="M4 20V11M10 20V4M16 20v-7M2 20h20"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  piggy: '<path d="M19 9.5c1 .5 2 1.5 2 2.5h-2c-.5 1.5-1.5 2.6-3 3.3V18h-3v-2h-2v2H8v-2.7A6 6 0 0 1 11 5h3a6 6 0 0 1 5 4.5z"/><path d="M15 9.5h.01"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5c2 .6 3 2.4 3 5.5"/>',
+  repeat: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',
+  idcard: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17c.6-1.8 2-2.8 3.5-2.8s2.9 1 3.5 2.8M15 10h3M15 14h3"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  'eye-off': '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'
+};
+
+function fvIcon(nombre, tam = 16) {
+  return `<svg class="fv-svg" width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${FV_ICONOS[nombre] || ''}</svg>`;
+}
+
+// Pinta los <span data-ico="..."> del HTML (menú, cabecera, barra inferior).
+function fvPintarIconos(raiz = document) {
+  raiz.querySelectorAll('[data-ico]').forEach(el => {
+    if (el.dataset.icoPintado === el.dataset.ico) return;
+    el.innerHTML = fvIcon(el.dataset.ico, Number(el.dataset.icoSize) || 16);
+    el.dataset.icoPintado = el.dataset.ico;
+  });
+}
+fvPintarIconos();
+
+// Accesos rápidos del Resumen
+function accionRapida(tipo) {
+  if (tipo === 'Transferencia') return openTransferModal();
+  if (tipo === 'Dividir') return openDividirModal();
+  openNewMovementModal();
+  const sel = document.getElementById('tx-tipo');
+  if (sel && sel.value !== tipo) { sel.value = tipo; onTxTipoChange(); }
+}
+
+// Aviso breve abajo de la pantalla
+let fvToastTimer = null;
+function showToast(mensaje, accion = null) {
+  const box = document.getElementById('fv-toast');
+  const msg = document.getElementById('fv-toast-msg');
+  const btn = document.getElementById('fv-toast-btn');
+  if (!box || !msg) return false;
+  msg.textContent = mensaje;
+  if (btn) {
+    btn.classList.toggle('hidden', !accion);
+    btn.textContent = accion?.texto || '';
+    btn.onclick = accion ? () => { box.classList.add('hidden'); accion.fn(); } : null;
+  }
+  box.classList.remove('hidden');
+  clearTimeout(fvToastTimer);
+  fvToastTimer = setTimeout(() => box.classList.add('hidden'), accion ? 6000 : 3200);
+  return true;
+}
+
+// Mensaje de lista vacía con un botón que dice qué hacer
+function fvVacio(texto, boton = '', accion = '', extra = '') {
+  return `<div class="fv-vacio ${extra}">
+    <p class="text-xs text-slate-400">${texto}</p>
+    ${boton ? `<button type="button" onclick="${accion}" class="fv-btn-primary">${boton}</button>` : ''}
+  </div>`;
+}
+
+// ---- Primeros pasos (usuarios nuevos): cuenta, primer movimiento y presupuesto ----
+let fvTieneMovimientos = null;
+function fvClavePasos() { return `fv-pasos-ocultos-${currentUserProfile?.user_id || ''}`; }
+function ocultarPrimerosPasos() {
+  localStorage.setItem(fvClavePasos(), '1');
+  document.getElementById('primeros-pasos')?.classList.add('hidden');
+}
+async function renderPrimerosPasos() {
+  const box = document.getElementById('primeros-pasos');
+  if (!box || !currentUserProfile) return;
+  if (currentUserProfile.rol === 'Superadmin' || localStorage.getItem(fvClavePasos())) { box.classList.add('hidden'); return; }
+  if (monthTransactions.length) fvTieneMovimientos = true;
+  if (fvTieneMovimientos === null) {
+    const { data } = await sb.from('transacciones').select('id').limit(1);
+    fvTieneMovimientos = !!(data && data.length);
+  }
+  const pasos = [
+    { ok: cuentasCache.some(c => c.activa), titulo: 'Agrega tu primera cuenta', texto: 'Banco, tarjeta, Yape o efectivo, con su saldo de hoy.', boton: 'Agregar cuenta', accion: "switchModule('mod-tarjetas'); openCuentaModal()" },
+    { ok: fvTieneMovimientos, titulo: 'Registra tu primer gasto', texto: 'O un ingreso. También puedes escribirlo en Registro rápido.', boton: 'Registrar', accion: 'openNewMovementModal()' },
+    { ok: presupuestosCache.length > 0, titulo: 'Ponte un presupuesto del mes', texto: 'Te avisamos al llegar al 80% y al 100%.', boton: 'Crear presupuesto', accion: "switchModule('mod-presupuestos'); openPresupuestoModal()" }
+  ];
+  const hechos = pasos.filter(p => p.ok).length;
+  if (hechos === pasos.length) { box.classList.add('hidden'); return; }
+  const siguiente = pasos.findIndex(p => !p.ok);
+  box.innerHTML = `
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <p class="text-[11px] font-semibold text-blue-400">PRIMEROS PASOS · ${hechos} DE ${pasos.length}</p>
+        <h3 class="text-base font-bold text-white mt-0.5">Configura FinVault en 3 pasos</h3>
+      </div>
+      <button type="button" onclick="ocultarPrimerosPasos()" class="text-xs text-slate-400 hover:text-white">Ocultar</button>
+    </div>
+    <div class="space-y-2 mt-3">
+      ${pasos.map((p, i) => `
+        <div class="fv-paso ${p.ok ? 'fv-paso-ok' : ''}">
+          <span class="fv-paso-num">${p.ok ? fvIcon('check', 14) : i + 1}</span>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-white">${p.titulo}</p>
+            <p class="text-[11px] text-slate-400">${p.texto}</p>
+          </div>
+          ${!p.ok && i === siguiente ? `<button type="button" onclick="${p.accion}" class="fv-btn-primary shrink-0">${p.boton}</button>` : ''}
+        </div>`).join('')}
+    </div>`;
+  box.classList.remove('hidden');
+}
+
 function showNotifyModal(message, title = 'Listo', type = 'success') {
+  // Mensajes de éxito cortos: aviso breve en vez de ventana que hay que cerrar
+  if (type !== 'error' && message.length <= 90 && !message.includes('\n') && showToast(message)) return;
   const iconBox = document.getElementById('notify-icon-box');
   const titleEl = document.getElementById('notify-title');
   const msgEl = document.getElementById('notify-message');
@@ -421,7 +552,7 @@ function switchModule(moduleId) {
   document.querySelectorAll('.module-view').forEach(sec => sec.classList.add('hidden'));
   document.getElementById(moduleId)?.classList.remove('hidden');
 
-  document.querySelectorAll('.nav-item').forEach(btn => {
+  document.querySelectorAll('.nav-item, .fv-bnav-item[data-module]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.module === moduleId);
   });
 
@@ -666,17 +797,27 @@ document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
   );
 });
 
+async function restaurarTransaccion(copia) {
+  const { error } = await sb.from('transacciones').insert([copia]);
+  if (error) { showNotifyModal('No se pudo deshacer: ' + error.message, 'Error', 'error'); return; }
+  Promise.all([loadMonthTransactions(), loadDeudas(), loadPrestamos()]);
+  showToast('Registro restaurado.');
+}
+
 function deleteTransaction(id) {
   showConfirmModal(
     '¿Estás seguro de eliminar este registro? Si corresponde a una cuota de deuda, se revertirá el saldo pagado.',
     async () => {
+      // Se guarda una copia para poder deshacer
+      const { data: copia } = await sb.from('transacciones').select('*').eq('id', id).maybeSingle();
       const { error } = await sb.from('transacciones').delete().eq('id', id);
       if (error) {
         showNotifyModal('Error al eliminar: ' + error.message, 'Error', 'error');
         return;
       }
       Promise.all([loadMonthTransactions(), loadDeudas(), loadPrestamos()]);
-      showNotifyModal('Se eliminó el registro correctamente.', 'Registro Eliminado');
+      const deshacer = copia ? { texto: 'Deshacer', fn: () => restaurarTransaccion(copia) } : null;
+      if (!showToast('Registro eliminado.', deshacer)) showNotifyModal('Se eliminó el registro correctamente.', 'Registro Eliminado');
     }
   );
 }
@@ -723,6 +864,7 @@ async function loadMonthTransactions() {
 }
 
 function renderResumenKPIs() {
+  renderPrimerosPasos();
   let ingresos = 0;
   let egresos = 0;
   let hormiga = 0;
@@ -761,7 +903,7 @@ function renderResumenKPIs() {
   document.getElementById('kpi-balance-titulo').textContent = hayCuentas ? 'Dinero disponible' : 'Balance Disponible Real';
   const balEl = document.getElementById('kpi-balance');
   balEl.textContent = `${money(valorPrincipal)}`;
-  balEl.className = `fv-amount text-2xl font-bold mt-1 ${valorPrincipal >= 0 ? 'fv-kpi-dinero' : 'text-rose-400'}`;
+  balEl.className = `fv-amount fv-hero-monto mt-1 ${valorPrincipal >= 0 ? 'fv-kpi-dinero' : 'text-rose-400'}`;
 
   const flujoEl = document.getElementById('kpi-flujo');
   flujoEl.textContent = `Flujo del mes: ${flujoMes < 0 ? '−' : '+'}${money(Math.abs(flujoMes))}`;
@@ -831,7 +973,7 @@ function renderResumenHistorial() {
 
   const container = document.getElementById('resumen-historial-list');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay registros en este periodo.</p>';
+    container.innerHTML = fvVacio('No hay registros en este periodo.', '+ Registrar movimiento', 'openNewMovementModal()');
     return;
   }
 
@@ -904,7 +1046,7 @@ function renderMovimientosBandeja() {
 
   const container = document.getElementById('movimientos-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">No hay movimientos registrados para el filtro seleccionado.</p>';
+    container.innerHTML = fvVacio('No hay movimientos registrados para el filtro seleccionado.', '+ Registrar movimiento', 'openNewMovementModal()');
     return;
   }
 
@@ -932,9 +1074,9 @@ function renderMovimientosBandeja() {
           </span>
           <div class="flex items-center gap-1.5">
           ${tx.origen === 'Movimiento' && !isTransfer && !tx.prestamo_id ? `
-            <button type="button" onclick="openEditMovementModal('${tx.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+            <button type="button" onclick="openEditMovementModal('${tx.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">${fvIcon('edit')}</button>
           ` : ''}
-          <button type="button" onclick="deleteTransaction('${tx.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs">🗑️</button>
+          <button type="button" onclick="deleteTransaction('${tx.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs">${fvIcon('trash')}</button>
           </div>
         </div>
       </div>
@@ -1223,7 +1365,7 @@ function renderRecurrentesBandeja() {
 
   const container = document.getElementById('recurrentes-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay pagos recurrentes que coincidan con el filtro.</p>';
+    container.innerHTML = fvVacio('No hay pagos recurrentes que coincidan con el filtro.', '+ Nuevo pago recurrente', 'openRecurrenteModal()');
     return;
   }
 
@@ -1242,7 +1384,7 @@ function renderRecurrentesBandeja() {
           ? '<span class="px-2.5 py-1 text-xs rounded-lg bg-emerald-500/20 text-emerald-300 font-medium">Pagado este mes ✓</span>'
           : `<button type="button" onclick="openProcesarPagoModal('Recurrente', '${r.id}', '${r.vencMes}')" class="fv-btn-primary py-1.5 px-3">Pagar</button>`
         }
-        <button type="button" onclick="openRecurrenteModal('${r.id}')" title="Editar recurrente" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+        <button type="button" onclick="openRecurrenteModal('${r.id}')" title="Editar recurrente" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">${fvIcon('edit')}</button>
       </div>
     </div>
   `).join('');
@@ -1402,7 +1544,7 @@ function renderDeudasBandeja() {
 
   const container = document.getElementById('deudas-bandeja');
   if (!pageItems.length) {
-    container.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No hay deudas registradas para el filtro seleccionado.</p>';
+    container.innerHTML = fvVacio('No hay deudas registradas para el filtro seleccionado.', '+ Nueva deuda', 'openDeudaModal()');
     return;
   }
 
@@ -1432,7 +1574,7 @@ function renderDeudasBandeja() {
                 ? '<span class="px-2.5 py-1 text-xs rounded-lg bg-emerald-500/20 text-emerald-300 font-medium">Cuota pagada este mes ✓</span>'
                 : `<button type="button" onclick="openProcesarPagoModal('Deuda', '${d.id}', '${d.vencMostrado}')" class="fv-btn-primary py-1.5 px-3">Pagar</button>`
             }
-            <button type="button" onclick="openDeudaModal('${d.id}')" title="Editar deuda" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✏️</button>
+            <button type="button" onclick="openDeudaModal('${d.id}')" title="Editar deuda" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">${fvIcon('edit')}</button>
           </div>
         </div>
 
@@ -1609,7 +1751,7 @@ function presupuestoFilaHtml(p, conAcciones) {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <span class="text-sm font-bold ${c.text}">${p.pct.toFixed(0)}%</span>
-          ${conAcciones ? `<button type="button" onclick="openPresupuestoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>` : ''}
+          ${conAcciones ? `<button type="button" onclick="openPresupuestoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">${fvIcon('edit')}</button>` : ''}
         </div>
       </div>
       <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full ${c.bar}" style="width:${Math.min(100, p.pct)}%"></div></div>
@@ -1618,7 +1760,7 @@ function presupuestoFilaHtml(p, conAcciones) {
 
 function renderPresupuestos() {
   const avance = calcAvancePresupuestos();
-  const vacio = '<p class="text-xs text-slate-400 py-3 text-center">Aún no tienes presupuestos. Crea uno con "+ Nuevo presupuesto".</p>';
+  const vacio = fvVacio('Aún no tienes presupuestos. Te avisaremos al llegar al 80% y al 100%.', '+ Nuevo presupuesto', 'openPresupuestoModal()');
 
   const lista = document.getElementById('presupuestos-list');
   if (lista) lista.innerHTML = avance.length ? avance.map(p => presupuestoFilaHtml(p, true)).join('') : vacio;
@@ -2108,7 +2250,7 @@ function renderTarjetasModulo() {
   ].join('');
 
   if (!cuentasCache.length) {
-    const msg = `<p class="text-xs text-slate-400 py-4 text-center col-span-full">Aún no tienes cuentas. Crea tus tarjetas y cuentas con "+ Nueva cuenta".</p>`;
+    const msg = fvVacio('Aún no tienes cuentas. Agrega tus tarjetas, cuentas de banco, billeteras o efectivo.', '+ Nueva cuenta', 'openCuentaModal()', 'col-span-full');
     creditoEl.innerHTML = msg;
     cuentasEl.innerHTML = '';
     return;
@@ -2129,8 +2271,8 @@ function renderTarjetasModulo() {
           </div>
           <div class="flex gap-1 shrink-0">
             <button type="button" onclick="openAjusteModal('${c.id}')" title="Ajustar usado" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">⚖️</button>
-            <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>
-            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">🗑️</button>
+            <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">${fvIcon('edit')}</button>
+            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">${fvIcon('trash')}</button>
           </div>
         </div>
         <div class="flex justify-between text-xs">
@@ -2198,8 +2340,8 @@ function renderTarjetasModulo() {
         </div>
         <div class="flex flex-col gap-1 shrink-0">
           ${est.vinculadaA ? '' : `<button type="button" onclick="openAjusteModal('${c.id}')" title="Ajustar saldo" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">⚖️</button>`}
-          <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">✏️</button>
-            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">🗑️</button>
+          <button type="button" onclick="openCuentaModal('${c.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">${fvIcon('edit')}</button>
+            <button type="button" onclick="eliminarCuenta('${c.id}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-xs">${fvIcon('trash')}</button>
         </div>
       </div>`;
   }).join('') : '<p class="text-xs text-slate-400 col-span-full">No tienes cuentas de débito, billeteras ni efectivo registradas.</p>');
@@ -2505,7 +2647,7 @@ function renderMetas() {
             <p class="text-sm font-semibold text-white truncate">${escapeHtml(m.nombre)} ${estado}</p>
             <p class="text-[11px] text-slate-400">${formatFechaCorta(m.fecha_inicio)} → ${formatFechaCorta(m.fecha_fin)} · ${k.diasRestantes} día(s) restantes</p>
           </div>
-          <button type="button" onclick="openMetaModal('${m.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+          <button type="button" onclick="openMetaModal('${m.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">${fvIcon('edit')}</button>
         </div>
         <div class="flex items-end justify-between gap-2">
           <div>
@@ -2710,7 +2852,7 @@ function renderPrestamos() {
             <p class="text-sm font-semibold text-white truncate">${escapeHtml(p.persona)} ${estado}</p>
             <p class="text-[11px] text-slate-400 truncate">Prestado el ${formatFechaCorta(p.fecha)} · ${escapeHtml(p.cuenta_id ? getCuentaNombre(p.cuenta_id) : 'sin cuenta')}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}</p>
           </div>
-          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">${fvIcon('edit')}</button>
         </div>
         <div class="flex items-end justify-between gap-2">
           <div>
@@ -2751,7 +2893,7 @@ function renderPrestamos() {
         </div>
         <div class="flex gap-2 shrink-0">
           ${p.k.perdido || p.k.perdonado ? `<button type="button" onclick="reabrirPrestamo('${p.id}')" class="text-[11px] text-emerald-400 hover:underline">Reabrir</button>` : ''}
-          <button type="button" onclick="eliminarPrestamo('${p.id}')" title="Eliminar" class="text-[11px] text-slate-400 hover:text-rose-300">🗑️</button>
+          <button type="button" onclick="eliminarPrestamo('${p.id}')" title="Eliminar" class="text-[11px] text-slate-400 hover:text-rose-300">${fvIcon('trash', 14)}</button>
         </div>
       </div>`).join('')}` : '';
   contCerrados.classList.toggle('hidden', !cerrados.length);
@@ -3028,7 +3170,7 @@ function renderLoQueDebo(lista) {
             <p class="text-[11px] text-slate-400 truncate">Pagó por ti el ${formatFechaCorta(p.fecha)}${p.nota ? ` · ${escapeHtml(p.nota)}` : ''}</p>
             ${p.categoria ? `<p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.categoria)}</p>` : ''}
           </div>
-          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">✏️</button>
+          <button type="button" onclick="openPrestamoModal('${p.id}')" title="Editar" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0">${fvIcon('edit')}</button>
         </div>
         <div class="flex items-end justify-between gap-2">
           <div>
@@ -4383,7 +4525,7 @@ function applyTheme(theme) {
   root.classList.toggle('dark', theme !== 'light');
   const btn = document.getElementById('theme-toggle-btn');
   if (btn) {
-    btn.textContent = theme === 'light' ? '🌙' : '☀️';
+    btn.innerHTML = fvIcon(theme === 'light' ? 'moon' : 'sun');
     btn.title = theme === 'light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro';
   }
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F4F7FB' : '#0F172A');
@@ -4435,7 +4577,7 @@ function applyHideAmounts(hide) {
   document.documentElement.classList.toggle('fv-hide-amounts', hide);
   const btn = document.getElementById('hide-amounts-btn');
   if (btn) {
-    btn.textContent = hide ? '🙈' : '👁';
+    btn.innerHTML = fvIcon(hide ? 'eye-off' : 'eye');
     btn.title = hide ? 'Mostrar montos' : 'Ocultar montos';
   }
 }
@@ -4948,8 +5090,8 @@ function renderCatalogoAdmin() {
         <div class="flex items-center justify-between gap-2">
           <p class="text-sm font-semibold text-white">${protegida ? '🔒 ' : ''}${escapeHtml(clas)}${todasOcultas ? ' <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Oculta</span>' : ''}</p>
           <div class="flex items-center gap-1.5">
-            ${protegida ? '' : btn(`onclick='abrirEdicionClasificacion(${arg(clas)})'`, 'Renombrar clasificación', '✏️')}
-            ${protegida ? '' : btn(`onclick='eliminarClasificacion(${arg(clas)})'`, 'Eliminar clasificación', '🗑️')}
+            ${protegida ? '' : btn(`onclick='abrirEdicionClasificacion(${arg(clas)})'`, 'Renombrar clasificación', fvIcon('edit'))}
+            ${protegida ? '' : btn(`onclick='eliminarClasificacion(${arg(clas)})'`, 'Eliminar clasificación', fvIcon('trash'))}
           </div>
         </div>
         <div class="divide-y divide-slate-800/80">
@@ -4960,9 +5102,9 @@ function renderCatalogoAdmin() {
               <span class="text-xs ${f.activo ? 'text-slate-200' : 'text-slate-500'} truncate"${f.activo ? '' : ' style="text-decoration:line-through"'}>${prot ? '🔒 ' : ''}${escapeHtml(f.categoria)}</span>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${f.activo ? '' : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Oculta</span>'}
-                ${prot ? '' : btn(`onclick='abrirEdicionCategoria(${f.id})'`, 'Editar', '✏️')}
+                ${prot ? '' : btn(`onclick='abrirEdicionCategoria(${f.id})'`, 'Editar', fvIcon('edit'))}
                 ${btn(`onclick='alternarCategoriaVisible(${f.id})'`, f.activo ? 'Ocultar' : 'Mostrar', f.activo ? '🙈' : '👁️')}
-                ${prot ? '' : btn(`onclick='eliminarCategoria(${f.id})'`, 'Eliminar', '🗑️')}
+                ${prot ? '' : btn(`onclick='eliminarCategoria(${f.id})'`, 'Eliminar', fvIcon('trash'))}
               </div>
             </div>`;
           }).join('')}

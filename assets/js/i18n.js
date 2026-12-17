@@ -979,10 +979,57 @@ fvAdd([
   ['Comprobante', 'Receipt', 'Comprovante']
 ]);
 fvAddPatterns([
+  [/^PRIMEROS PASOS · (\d+) DE (\d+)$/, 'GETTING STARTED · $1 OF $2', 'PRIMEIROS PASSOS · $1 DE $2'],
+  [/^No se pudo deshacer: (.+)$/, 'Could not undo: $1', 'Não foi possível desfazer: $1']
+]);
+fvAddPatterns([
   [/^No se pudo subir el archivo: (.+)$/, 'The file could not be uploaded: $1', 'Não foi possível enviar o arquivo: $1']
 ]);
 fvAdd([
   ['Sin conexión: puedes ver la app, pero los cambios no se guardarán hasta que vuelva internet.', 'Offline: you can view the app, but changes won\'t be saved until you\'re back online.', 'Sem conexão: você pode ver o app, mas as alterações não serão salvas até a internet voltar.']
+]);
+fvAdd([
+  ['Gasto', 'Expense', 'Gasto'],
+  ['Transferir', 'Transfer', 'Transferir'],
+  ['Dividir', 'Split', 'Dividir'],
+  ['Inicio', 'Home', 'Início'],
+  ['Cuentas', 'Accounts', 'Contas'],
+  ['Más', 'More', 'Mais'],
+  ['Registrar movimiento', 'Record transaction', 'Registrar movimentação'],
+  ['Deshacer', 'Undo', 'Desfazer'],
+  ['Registro eliminado.', 'Record deleted.', 'Registro excluído.'],
+  ['Registro restaurado.', 'Record restored.', 'Registro restaurado.'],
+  ['Ocultar', 'Hide', 'Ocultar'],
+  ['Configura FinVault en 3 pasos', 'Set up FinVault in 3 steps', 'Configure o FinVault em 3 passos'],
+  ['Agrega tu primera cuenta', 'Add your first account', 'Adicione sua primeira conta'],
+  ['Banco, tarjeta, Yape o efectivo, con su saldo de hoy.', 'Bank, card, wallet or cash, with today\'s balance.', 'Banco, cartão, carteira ou dinheiro, com o saldo de hoje.'],
+  ['Agregar cuenta', 'Add account', 'Adicionar conta'],
+  ['Registra tu primer gasto', 'Record your first expense', 'Registre seu primeiro gasto'],
+  ['O un ingreso. También puedes escribirlo en Registro rápido.', 'Or an income. You can also type it in Quick entry.', 'Ou uma receita. Você também pode digitá-lo no Registro rápido.'],
+  ['Registrar', 'Record', 'Registrar'],
+  ['Ponte un presupuesto del mes', 'Set a monthly budget', 'Defina um orçamento do mês'],
+  ['Te avisamos al llegar al 80% y al 100%.', 'We\'ll let you know at 80% and 100%.', 'Avisamos ao chegar a 80% e 100%.'],
+  ['Crear presupuesto', 'Create budget', 'Criar orçamento'],
+  ['+ Registrar movimiento', '+ Record transaction', '+ Registrar movimentação'],
+  ['+ Nuevo pago recurrente', '+ New recurring payment', '+ Novo pagamento recorrente'],
+  ['+ Nueva deuda', '+ New debt', '+ Nova dívida'],
+  ['+ Nuevo presupuesto', '+ New budget', '+ Novo orçamento'],
+  ['+ Nueva cuenta', '+ New account', '+ Nova conta'],
+  ['Aún no tienes presupuestos. Te avisaremos al llegar al 80% y al 100%.', 'You have no budgets yet. We\'ll let you know at 80% and 100%.', 'Você ainda não tem orçamentos. Avisaremos ao chegar a 80% e 100%.'],
+  ['Aún no tienes cuentas. Agrega tus tarjetas, cuentas de banco, billeteras o efectivo.', 'You have no accounts yet. Add your cards, bank accounts, wallets or cash.', 'Você ainda não tem contas. Adicione seus cartões, contas bancárias, carteiras ou dinheiro.'],
+  ['¿Aún no tienes cuenta? Pide tu acceso al administrador.', 'Don\'t have an account yet? Ask the administrator for access.', 'Ainda não tem conta? Peça acesso ao administrador.'],
+  ['Tus finanzas claras, en un solo lugar', 'Your finances, clear and in one place', 'Suas finanças claras, em um só lugar'],
+  ['Registra tus gastos e ingresos en segundos y mira cuánto dinero tienes de verdad, tarjeta por tarjeta.', 'Record expenses and income in seconds and see how much money you really have, card by card.', 'Registre gastos e receitas em segundos e veja quanto dinheiro você realmente tem, cartão por cartão.'],
+  ['Cuentas y tarjetas', 'Accounts and cards', 'Contas e cartões'],
+  ['Saldos, fechas de corte y pago, Yape y Plin vinculados a su banco.', 'Balances, statement and due dates, wallets linked to their bank.', 'Saldos, datas de fechamento e pagamento, carteiras vinculadas ao banco.'],
+  ['Reportes y presupuestos', 'Reports and budgets', 'Relatórios e orçamentos'],
+  ['En qué se va tu dinero cada mes, con avisos antes de pasarte.', 'Where your money goes each month, with alerts before you overspend.', 'Para onde vai seu dinheiro a cada mês, com avisos antes de passar do limite.'],
+  ['Gastos entre amigos', 'Shared expenses', 'Gastos entre amigos'],
+  ['Divide una cuenta y lleva lo que te deben y lo que debes.', 'Split a bill and track what you\'re owed and what you owe.', 'Divida uma conta e acompanhe o que te devem e o que você deve.'],
+  ['Tus datos son solo tuyos', 'Your data is yours alone', 'Seus dados são só seus'],
+  ['Cada usuario ve únicamente su información, con bloqueo por PIN.', 'Each user sees only their own information, with PIN lock.', 'Cada usuário vê apenas suas informações, com bloqueio por PIN.'],
+  ['Términos de uso', 'Terms of use', 'Termos de uso'],
+  ['Política de privacidad', 'Privacy policy', 'Política de privacidade']
 ]);
 fvAdd([
   ['Calendario', 'Calendar', 'Calendário'],

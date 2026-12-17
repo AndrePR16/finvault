@@ -11,11 +11,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121501" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121602" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121501" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121602" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -42,7 +42,8 @@
 
   <!-- PANTALLA DE LOGIN -->
   <section id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4">
-    <div class="fv-card w-full max-w-sm p-6 space-y-6">
+    <div class="fv-auth-wrap">
+    <div class="fv-card w-full max-w-sm p-6 space-y-6 fv-auth-login">
       <div class="flex items-center gap-3">
         <div
           class="fv-logo w-11 h-11 rounded-xl flex items-center justify-center font-bold text-lg">
@@ -84,6 +85,21 @@
         <p id="login-ok" class="text-xs text-emerald-500 hidden"></p>
         <button type="submit" class="w-full fv-btn-blue py-2.5">Ingresar</button>
       </form>
+      <p class="text-[11px] text-slate-400 text-center">¿Aún no tienes cuenta? Pide tu acceso al administrador.</p>
+    </div>
+
+    <!-- Presentación -->
+    <div class="fv-auth-intro">
+      <h2 class="fv-auth-titulo">Tus finanzas claras, en un solo lugar</h2>
+      <p class="text-sm text-slate-400 mt-2">Registra tus gastos e ingresos en segundos y mira cuánto dinero tienes de verdad, tarjeta por tarjeta.</p>
+      <div class="fv-auth-lista">
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="card" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Cuentas y tarjetas</p><p class="text-xs text-slate-400">Saldos, fechas de corte y pago, Yape y Plin vinculados a su banco.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="chart" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Reportes y presupuestos</p><p class="text-xs text-slate-400">En qué se va tu dinero cada mes, con avisos antes de pasarte.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="users" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Gastos entre amigos</p><p class="text-xs text-slate-400">Divide una cuenta y lleva lo que te deben y lo que debes.</p></div></div>
+        <div class="fv-auth-item"><span class="fv-auth-ico"><span class="fv-ico" data-ico="shield" data-ico-size="18"></span></span><div><p class="text-sm font-semibold text-white">Tus datos son solo tuyos</p><p class="text-xs text-slate-400">Cada usuario ve únicamente su información, con bloqueo por PIN.</p></div></div>
+      </div>
+      <p class="text-[11px] text-slate-400 fv-auth-legal"><a href="terminos.html" class="hover:underline">Términos de uso</a> · <a href="privacidad.html" class="hover:underline">Política de privacidad</a></p>
+    </div>
     </div>
   </section>
 
@@ -232,12 +248,12 @@
         <!-- Selector de Mes (se mantiene en su ubicación superior) -->
         <div class="flex flex-1 sm:flex-none justify-end items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button type="button" id="hide-amounts-btn" onclick="toggleHideAmounts()" title="Ocultar montos"
-            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700">👁</button>
+            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700"><span class="fv-ico" data-ico="eye"></span></button>
           <button type="button" id="theme-toggle-btn" onclick="toggleTheme()" title="Cambiar a modo oscuro"
-            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700">🌙</button>
+            class="w-8 h-8 shrink-0 rounded-lg bg-slate-800 border border-slate-700 text-sm flex items-center justify-center hover:bg-slate-700"><span class="fv-ico" data-ico="moon"></span></button>
           <div class="relative shrink-0">
             <button type="button" id="pref-btn" onclick="togglePrefMenu(event)" title="Tema, idioma y moneda"
-              class="h-8 min-w-[2rem] px-2 rounded-lg bg-slate-800 border border-slate-700 text-xs flex items-center justify-center gap-1 whitespace-nowrap hover:bg-slate-700">🌐 <span id="pref-btn-label" class="hidden sm:inline" data-no-i18n>ES · S/</span></button>
+              class="h-8 min-w-[2rem] px-2 rounded-lg bg-slate-800 border border-slate-700 text-xs flex items-center justify-center gap-1 whitespace-nowrap hover:bg-slate-700"><span class="fv-ico" data-ico="globe"></span> <span id="pref-btn-label" class="hidden sm:inline" data-no-i18n>ES · S/</span></button>
             <div id="pref-menu" class="hidden fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-64 fv-card p-3 space-y-3 shadow-xl z-50">
               <div>
                 <label class="fv-label" for="pref-tema">Tema</label>
@@ -283,6 +299,22 @@
       </div>
     </header>
 
+    <!-- BARRA INFERIOR (solo celular) -->
+    <nav class="fv-bnav" aria-label="Navegación principal">
+      <button type="button" class="fv-bnav-item active" data-module="mod-resumen" onclick="switchModule('mod-resumen')"><span class="fv-ico" data-ico="home" data-ico-size="22"></span><span>Inicio</span></button>
+      <button type="button" class="fv-bnav-item" data-module="mod-movimientos" onclick="switchModule('mod-movimientos')"><span class="fv-ico" data-ico="list" data-ico-size="22"></span><span>Movimientos</span></button>
+      <div class="flex justify-center"><button type="button" class="fv-bnav-fab" onclick="openNewMovementModal()" aria-label="Registrar movimiento" title="Registrar movimiento"><span class="fv-ico" data-ico="plus" data-ico-size="26"></span></button></div>
+      <button type="button" class="fv-bnav-item" data-module="mod-tarjetas" onclick="switchModule('mod-tarjetas')"><span class="fv-ico" data-ico="card" data-ico-size="22"></span><span>Cuentas</span></button>
+      <button type="button" class="fv-bnav-item" onclick="toggleSidebar()"><span class="fv-ico" data-ico="more" data-ico-size="22"></span><span>Más</span></button>
+    </nav>
+
+    <!-- Aviso breve (reemplaza la ventana de "Listo" en mensajes cortos) -->
+    <div id="fv-toast" class="fv-toast hidden" role="status" aria-live="polite">
+      <span class="fv-ico fv-toast-ok" data-ico="check"></span>
+      <span id="fv-toast-msg" class="flex-1"></span>
+      <button type="button" id="fv-toast-btn" class="fv-toast-btn hidden"></button>
+    </div>
+
     <!-- LAYOUT CON SIDEBAR IZQUIERDO COLAPSABLE -->
     <div class="flex-1 flex relative">
       <!-- Overlay móvil -->
@@ -295,67 +327,67 @@
         <nav class="p-3 space-y-1.5 overflow-y-auto">
           <button type="button" data-module="mod-resumen" onclick="switchModule('mod-resumen')"
             class="nav-item active w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>📊</span>
+            <span class="fv-ico" data-ico="chart"></span>
             <span>Resumen y Reportes</span>
           </button>
 
           <button type="button" data-module="mod-calendario" onclick="switchModule('mod-calendario'); renderCalendario()"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>📅</span>
+            <span class="fv-ico" data-ico="calendar"></span>
             <span>Calendario</span>
           </button>
 
           <button type="button" data-module="mod-movimientos" onclick="switchModule('mod-movimientos')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>💸</span>
+            <span class="fv-ico" data-ico="swap"></span>
             <span>Registrar Movimiento</span>
           </button>
 
           <button type="button" data-module="mod-tarjetas" onclick="switchModule('mod-tarjetas')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>💳</span>
+            <span class="fv-ico" data-ico="card"></span>
             <span>Tarjetas y Cuentas</span>
           </button>
 
           <button type="button" data-module="mod-presupuestos" onclick="switchModule('mod-presupuestos')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🎯</span>
+            <span class="fv-ico" data-ico="target"></span>
             <span>Presupuestos</span>
           </button>
 
           <button type="button" data-module="mod-metas" onclick="switchModule('mod-metas')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🐷</span>
+            <span class="fv-ico" data-ico="piggy"></span>
             <span>Metas de Ahorro</span>
           </button>
 
           <button type="button" data-module="mod-prestamos" onclick="switchModule('mod-prestamos')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🤝</span>
+            <span class="fv-ico" data-ico="users"></span>
             <span>Amigos y préstamos</span>
           </button>
 
           <button type="button" data-module="mod-recurrentes" onclick="switchModule('mod-recurrentes')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🗓️</span>
+            <span class="fv-ico" data-ico="repeat"></span>
             <span>Pagos Recurrentes y Deudas</span>
           </button>
 
           <button type="button" data-module="mod-garantias" onclick="switchModule('mod-garantias')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🛡️</span>
+            <span class="fv-ico" data-ico="shield"></span>
             <span>Bóveda de Garantías & Equipamiento</span>
           </button>
 
           <button type="button" id="nav-usuarios" data-module="mod-usuarios" onclick="switchModule('mod-usuarios')"
             class="nav-item hidden w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>👥</span>
+            <span class="fv-ico" data-ico="idcard"></span>
             <span>Mantenimiento de Usuarios</span>
           </button>
 
           <button type="button" id="nav-catalogo" data-module="mod-catalogo" onclick="switchModule('mod-catalogo'); loadCatalogoAdmin();"
             class="nav-item hidden w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span>🏷️</span>
+            <span class="fv-ico" data-ico="tag"></span>
             <span>Mantenimiento de Categorías</span>
           </button>
         </nav>
@@ -395,13 +427,16 @@
               <h2 class="text-lg font-bold text-white">Resumen y Reportes</h2>
               <p class="text-xs text-slate-400">Panorama financiero consolidado del periodo seleccionado</p>
             </div>
-            <button type="button" onclick="openResumenCompartir()" class="fv-btn-secondary">📤 Compartir resumen</button>
+            <button type="button" onclick="openResumenCompartir()" class="fv-btn-secondary fv-btn-ico"><span class="fv-ico" data-ico="share"></span> <span>Compartir resumen</span></button>
           </div>
+
+          <!-- Primeros pasos (solo usuarios nuevos) -->
+          <div id="primeros-pasos" class="fv-card p-4 hidden"></div>
 
           <!-- Registro rápido por texto -->
           <div class="fv-card p-3 space-y-2">
             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-              <span class="text-lg" title="Registro rápido">⚡</span>
+              <span class="fv-ico text-blue-400" data-ico="bolt" title="Registro rápido"></span>
               <input id="qe-input-res" type="text" autocomplete="off" oninput="stripEmojis(this)"
                 placeholder='Registro rápido: "25 almuerzo yape", "sueldo 4200 bcp", "1200 tv io 6 cuotas"'
                 class="fv-input flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-auto" />
@@ -411,30 +446,40 @@
             <div id="qe-preview-res"></div>
           </div>
 
-          <!-- 4 Tarjetas KPI -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div class="fv-card p-4">
-              <p id="kpi-balance-titulo" class="text-xs text-slate-400">Dinero disponible</p>
-              <p id="kpi-balance" class="fv-amount text-2xl font-bold fv-kpi-dinero mt-1">S/ 0.00</p>
+          <!-- Tarjeta principal, accesos rápidos y gasto hormiga -->
+          <div class="fv-res-top">
+            <div class="fv-hero">
+              <p id="kpi-balance-titulo" class="text-xs font-medium fv-hero-label">Dinero disponible</p>
+              <p id="kpi-balance" class="fv-amount fv-hero-monto fv-kpi-dinero mt-1">S/ 0.00</p>
               <p id="kpi-flujo" class="fv-amount text-[11px] text-slate-400 mt-1"></p>
-              <p id="kpi-ahorro-pct" class="fv-amount text-[11px] text-slate-400 mt-0.5">Ahorro: 0.0%</p>
+              <p id="kpi-ahorro-pct" class="fv-amount text-[11px] fv-hero-label mt-0.5">Ahorro: 0.0%</p>
+              <div class="fv-hero-grid">
+                <div class="fv-hero-sub">
+                  <p class="text-[11px] fv-hero-label">Ingresos del Mes</p>
+                  <p id="kpi-ingresos" class="fv-amount fv-num text-base font-semibold text-emerald-400">S/ 0.00</p>
+                  <p id="kpi-ingresos-sub" class="text-[11px] fv-hero-label">0 registros</p>
+                  <p id="kpi-ingresos-cmp" class="text-[11px] mt-0.5"></p>
+                </div>
+                <div class="fv-hero-sub">
+                  <p class="text-[11px] fv-hero-label">Egresos / Gastos del Mes</p>
+                  <p id="kpi-egresos" class="fv-amount fv-num text-base font-semibold text-rose-400">S/ 0.00</p>
+                  <p id="kpi-egresos-sub" class="fv-amount text-[11px] fv-hero-label">0 registros</p>
+                  <p id="kpi-egresos-cmp" class="text-[11px] mt-0.5"></p>
+                </div>
+              </div>
             </div>
-            <div class="fv-card p-4">
-              <p class="text-xs text-slate-400">Ingresos del Mes</p>
-              <p id="kpi-ingresos" class="fv-amount text-2xl font-bold text-emerald-400 mt-1">S/ 0.00</p>
-              <p id="kpi-ingresos-sub" class="text-[11px] text-slate-400 mt-1">0 registros</p>
-              <p id="kpi-ingresos-cmp" class="text-[11px] mt-0.5"></p>
-            </div>
-            <div class="fv-card p-4">
-              <p class="text-xs text-slate-400">Egresos / Gastos del Mes</p>
-              <p id="kpi-egresos" class="fv-amount text-2xl font-bold text-rose-400 mt-1">S/ 0.00</p>
-              <p id="kpi-egresos-sub" class="fv-amount text-[11px] text-slate-400 mt-1">0 registros</p>
-              <p id="kpi-egresos-cmp" class="text-[11px] mt-0.5"></p>
-            </div>
-            <div class="fv-card p-4">
-              <p class="text-xs text-slate-400">Gastos Hormiga</p>
-              <p id="kpi-hormiga" class="fv-amount text-2xl font-bold text-amber-400 mt-1">S/ 0.00</p>
-              <p id="kpi-hormiga-sub" class="text-[11px] text-slate-400 mt-1">0% de los egresos</p>
+            <div class="flex flex-col gap-3.5">
+              <div class="fv-quick">
+                <button type="button" onclick="accionRapida('Egreso')" class="fv-quick-btn"><span class="fv-ico text-rose-400" data-ico="down"></span><span>Gasto</span></button>
+                <button type="button" onclick="accionRapida('Ingreso')" class="fv-quick-btn"><span class="fv-ico text-emerald-400" data-ico="up"></span><span>Ingreso</span></button>
+                <button type="button" onclick="accionRapida('Transferencia')" class="fv-quick-btn"><span class="fv-ico text-blue-400" data-ico="swap"></span><span>Transferir</span></button>
+                <button type="button" onclick="accionRapida('Dividir')" class="fv-quick-btn"><span class="fv-ico text-violet-300" data-ico="users"></span><span>Dividir</span></button>
+              </div>
+              <div class="fv-card p-4 flex-1">
+                <p class="text-xs text-slate-400">Gastos Hormiga</p>
+                <p id="kpi-hormiga" class="fv-amount fv-num text-2xl font-bold text-amber-400 mt-1">S/ 0.00</p>
+                <p id="kpi-hormiga-sub" class="text-[11px] text-slate-400 mt-1">0% de los egresos</p>
+              </div>
             </div>
           </div>
 
@@ -532,7 +577,7 @@
                   <option value="Deuda">Cuotas / Deudas</option>
                 </select>
                 <button type="button" onclick="limpiarFiltros(['resumen-filter-origen'], resetHistorialPage)" title="Limpiar filtros"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition"><span class="fv-ico" data-ico="trash"></span> <span>Limpiar filtros</span></button>
                 <div class="flex items-center gap-1.5">
                   <label for="resumen-page-size" class="text-[11px] text-slate-400">Mostrar:</label>
                   <select id="resumen-page-size" onchange="resetHistorialPage()" class="fv-input-sm">
@@ -579,7 +624,7 @@
           <!-- Registro rápido por texto -->
           <div class="fv-card p-3 space-y-2">
             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-              <span class="text-lg" title="Registro rápido">⚡</span>
+              <span class="fv-ico text-blue-400" data-ico="bolt" title="Registro rápido"></span>
               <input id="qe-input-mov" type="text" autocomplete="off" oninput="stripEmojis(this)"
                 placeholder='Registro rápido: "25 almuerzo yape", "sueldo 4200 bcp", "1200 tv io 6 cuotas"'
                 class="fv-input flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-auto" />
@@ -601,7 +646,7 @@
                   <option value="Transferencia">Transferencias</option>
                 </select>
                 <button type="button" onclick="limpiarFiltros(['mov-filter-tipo'], resetMovPage)" title="Limpiar filtros"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition"><span class="fv-ico" data-ico="trash"></span> <span>Limpiar filtros</span></button>
               </div>
               <div class="flex items-center gap-1.5">
                 <label for="mov-page-size" class="text-xs text-slate-400">Mostrar:</label>
@@ -665,7 +710,7 @@
               <div class="basis-full flex items-center justify-between gap-2">
                 <p class="text-xs font-semibold text-slate-300">🔎 Filtros <span class="font-normal text-slate-400">· se aplican al instante</span></p>
                 <button type="button" onclick="limpiarFiltros(['rec-filter-desde', 'rec-filter-hasta', 'rec-filter-tipo', 'rec-filter-cat'], resetRecPage)" title="Limpiar filtros"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition"><span class="fv-ico" data-ico="trash"></span> <span>Limpiar filtros</span></button>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
                 <div>
@@ -742,7 +787,7 @@
               <div class="basis-full flex items-center justify-between gap-2">
                 <p class="text-xs font-semibold text-slate-300">🔎 Filtros <span class="font-normal text-slate-400">· se aplican al instante</span></p>
                 <button type="button" onclick="limpiarFiltros(['deuda-filter-desde', 'deuda-filter-hasta', 'deuda-filter-estado', 'deuda-filter-cat'], resetDeudaPage)" title="Limpiar filtros"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition">🗑️ <span>Limpiar filtros</span></button>
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-[11px] flex items-center gap-1 transition"><span class="fv-ico" data-ico="trash"></span> <span>Limpiar filtros</span></button>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1 basis-full sm:basis-0">
                 <div>
@@ -2100,10 +2145,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121501"></script>
+  <script src="assets/js/i18n.js?v=2026121602"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121501"></script>
-  <script src="assets/js/app.js?v=2026121501"></script>
+  <script src="assets/js/config.js?v=2026121602"></script>
+  <script src="assets/js/app.js?v=2026121602"></script>
 </body>
 
 </html>
