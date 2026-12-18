@@ -5,6 +5,103 @@
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // ============================================================================
+// CUENTAS EN DÓLARES: el monto de cada movimiento se guarda en soles (reportes)
+// y, si toca una cuenta en US$, también su monto en dólares (monto_cuenta) y el
+// tipo de cambio usado. Todo insert/update de transacciones pasa por aquí.
+// ============================================================================
+const FV_TC_DEFECTO = 3.75;
+function fvMonedaDisponible() { return cuentasCache.some(c => 'moneda' in c); }
+function cuentaEsUSD(id) { return !!id && cuentasCache.find(c => c.id === id)?.moneda === 'USD'; }
+function fvUltimoTC() {
+  const v = parseFloat(localStorage.getItem('fv-tc'));
+  return v > 0 ? v : FV_TC_DEFECTO;
+}
+function fvGuardarTC(tc) { if (tc > 0) localStorage.setItem('fv-tc', String(tc)); }
+function fvRedondear(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+function fvMonedaPayload(p, esUpdate = false) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return p;
+  const usd = cuentaEsUSD(p.cuenta_id) || cuentaEsUSD(p.cuenta_destino_id);
+  if (usd) {
+    if (p.monto != null && p.monto_cuenta == null) {
+      const tc = Number(p.tipo_cambio) || fvUltimoTC();
+      return { ...p, tipo_cambio: tc, monto_cuenta: fvRedondear(Number(p.monto) / tc) };
+    }
+    return p;
+  }
+  // Movimiento editado que dejó de tocar una cuenta en dólares: se limpian esos campos.
+  if (esUpdate && 'cuenta_id' in p && fvMonedaDisponible()) return { ...p, monto_cuenta: null, tipo_cambio: null };
+  return p;
+}
+{
+  const desde = sb.from.bind(sb);
+  sb.from = (tabla) => {
+    const q = desde(tabla);
+    if (tabla !== 'transacciones') return q;
+    const ins = q.insert.bind(q);
+    const upd = q.update.bind(q);
+    q.insert = (filas, ...resto) => ins(Array.isArray(filas) ? filas.map(f => fvMonedaPayload(f)) : fvMonedaPayload(filas), ...resto);
+    q.update = (valores, ...resto) => upd(fvMonedaPayload(valores, true), ...resto);
+    return q;
+  };
+}
+// Monto de un movimiento en la moneda de una cuenta (US$ si la cuenta es en dólares)
+function montoEnCuenta(tx, cuenta) {
+  const m = Number(tx.monto) || 0;
+  if (cuenta?.moneda !== 'USD') return m;
+  if (tx.monto_cuenta != null) return Number(tx.monto_cuenta) || 0;
+  return fvRedondear(m / (Number(tx.tipo_cambio) || fvUltimoTC()));
+}
+// Pasa a soles un monto expresado en la moneda de la cuenta
+function fvASoles(n, cuenta) { return cuenta?.moneda === 'USD' ? (Number(n) || 0) * fvUltimoTC() : (Number(n) || 0); }
+function moneyUSD(n) {
+  return `US$ ${(Number(n) || 0).toLocaleString(FV_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+function moneyC(n, cuenta) { return cuenta?.moneda === 'USD' ? moneyUSD(n) : money(n); }
+function moneyHC(n, cuenta) { return `<span class="fv-amount">${moneyC(n, cuenta)}</span>`; }
+
+// Bloque "cuenta en dólares" de los formularios (prefijo 'tx' o 'tr')
+function fvCuentasDelForm(prefijo) {
+  return prefijo === 'tx'
+    ? [document.getElementById('tx-medio-pago')?.value]
+    : [document.getElementById('tr-origen')?.value, document.getElementById('tr-destino')?.value];
+}
+function actualizarBloqueUSD(prefijo) {
+  const box = document.getElementById(`${prefijo}-usd-box`);
+  if (!box) return;
+  const ids = fvCuentasDelForm(prefijo).filter(Boolean);
+  const usd = ids.find(cuentaEsUSD);
+  box.classList.toggle('hidden', !usd);
+  if (!usd) return;
+  const tcEl = document.getElementById(`${prefijo}-tc`);
+  if (!(parseFloat(tcEl.value) > 0)) tcEl.value = fvUltimoTC();
+  const nota = document.getElementById(`${prefijo}-usd-nota`);
+  if (nota) nota.textContent = `"${getCuentaNombre(usd)}" está en dólares. Escribe el monto en soles; se descuenta en US$ con este tipo de cambio. Si el banco cobró otro monto en dólares, corrígelo aquí.`;
+  usdDesdeSoles(prefijo);
+}
+function usdDesdeSoles(prefijo) {
+  const box = document.getElementById(`${prefijo}-usd-box`);
+  if (!box || box.classList.contains('hidden')) return;
+  const soles = parseFloat(document.getElementById(`${prefijo}-monto`).value);
+  const tc = parseFloat(document.getElementById(`${prefijo}-tc`).value);
+  document.getElementById(`${prefijo}-usd`).value = soles > 0 && tc > 0 ? fvRedondear(soles / tc).toFixed(2) : '';
+}
+function tcDesdeUsd(prefijo) {
+  const soles = parseFloat(document.getElementById(`${prefijo}-monto`).value);
+  const usd = parseFloat(document.getElementById(`${prefijo}-usd`).value);
+  if (soles > 0 && usd > 0) document.getElementById(`${prefijo}-tc`).value = (soles / usd).toFixed(4);
+}
+// Campos de moneda para el payload (solo si el bloque está visible)
+function monedaDesdeForm(prefijo) {
+  const box = document.getElementById(`${prefijo}-usd-box`);
+  if (!box || box.classList.contains('hidden')) return {};
+  const tc = parseFloat(document.getElementById(`${prefijo}-tc`).value);
+  const usd = parseFloat(document.getElementById(`${prefijo}-usd`).value);
+  if (!(tc > 0) || !(usd > 0)) return {};
+  fvGuardarTC(tc);
+  return { tipo_cambio: Number(tc.toFixed(4)), monto_cuenta: fvRedondear(usd) };
+}
+
+// ============================================================================
 // ESTADO GLOBAL Y CATÁLOGOS
 // ============================================================================
 let currentUserProfile = null;
@@ -713,7 +810,9 @@ function openEditMovementModal(txId) {
   document.getElementById('tx-medio-pago').value = tx.cuenta_id || '';
   document.getElementById('tx-cuotas').value = tx.cuotas || 1;
   document.getElementById('tx-cuota-monto').value = tx.cuota_monto ?? '';
+  document.getElementById('tx-tc').value = tx.tipo_cambio ?? '';
   onTxCuentaChange();
+  if (tx.monto_cuenta != null && cuentaEsUSD(tx.cuenta_id)) document.getElementById('tx-usd').value = Number(tx.monto_cuenta).toFixed(2);
   document.getElementById('tx-num-operacion').value = tx.num_operacion || '';
   document.getElementById('tx-aplicar-presupuesto').checked = tx.aplicar_presupuesto;
   document.getElementById('tx-nota').value = tx.nota || '';
@@ -745,8 +844,10 @@ document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
     showNotifyModal(`La cuota del banco (${money(cuota_monto)}) × ${cuotas} cuotas da ${money(cuota_monto * cuotas)}, menos que el precio de ${money(monto)}. Revisa la cuota: debe ser lo que pagas cada mes.`, 'Revisa la cuota', 'error');
     return;
   }
+  const moneda = monedaDesdeForm('tx');
   if (tipo === 'Egreso') {
-    const errSaldo = validarSaldo(cuenta_id, totalCompraCredito({ monto, cuotas, cuota_monto }), editId);
+    const totalSoles = totalCompraCredito({ monto, cuotas, cuota_monto });
+    const errSaldo = validarSaldo(cuenta_id, totalSoles, editId, moneda.monto_cuenta ? moneda.monto_cuenta * totalSoles / monto : null);
     if (errSaldo) {
       showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
       return;
@@ -771,6 +872,7 @@ document.getElementById('tx-form')?.addEventListener('submit', async (e) => {
     aplicar_presupuesto,
     medio_pago,
     cuenta_id,
+    ...moneda,
     ...((cuotas > 1 || monthTransactions.find(t => t.id === editId)?.cuotas > 1) ? { cuotas, cuota_monto } : {}),
     num_operacion,
     voucher_url,
@@ -1982,8 +2084,12 @@ async function loadCuentas() {
   const base = 'id, tipo, monto, fecha, clasificacion, categoria, nota, cuenta_id, cuenta_destino_id';
   let [{ data: cuentas, error }, { data: movs, error: movErr }] = await Promise.all([
     sb.from('cuentas').select('*').order('created_at', { ascending: true }),
-    sb.from('transacciones').select(base + ', cuotas, cuota_monto')
+    sb.from('transacciones').select(base + ', cuotas, cuota_monto, monto_cuenta, tipo_cambio')
   ]);
+  if (movErr) {
+    // Aún no se corrió el script 17 (dólares): se lee sin esas columnas.
+    ({ data: movs, error: movErr } = await sb.from('transacciones').select(base + ', cuotas, cuota_monto'));
+  }
   if (movErr) {
     // Aún no se corrió el script de cuotas: se lee sin esas columnas.
     ({ data: movs } = await sb.from('transacciones').select(base));
@@ -2028,7 +2134,15 @@ async function loadCuentas() {
     const cuentaTx = cuentasCache.find(c => c.id === tx.cuenta_id);
     // Compra en cuotas con tarjeta de crédito: se maneja aparte.
     if (tx.tipo === 'Egreso' && cuentaTx?.tipo === 'Crédito' && Number(tx.cuotas) > 1) {
-      registrarCompraEnCuotas(tx, cuentaTx, cuentasEstado[cuentaTx.id], today);
+      let txC = tx;
+      if (cuentaTx.moneda === 'USD') {
+        // Tarjeta en dólares: la compra en cuotas se lleva en US$
+        const m = Number(tx.monto) || 0;
+        const usd = montoEnCuenta(tx, cuentaTx);
+        const f = m ? usd / m : 1;
+        txC = { ...tx, monto: usd, cuota_monto: tx.cuota_monto != null ? Number(tx.cuota_monto) * f : tx.cuota_monto };
+      }
+      registrarCompraEnCuotas(txC, cuentaTx, cuentasEstado[cuentaTx.id], today);
       return;
     }
     const m = Number(tx.monto) || 0;
@@ -2041,11 +2155,13 @@ async function loadCuentas() {
       if (tx.cuenta_id) efectos.push([tx.cuenta_id, -m]);
       if (tx.cuenta_destino_id) efectos.push([tx.cuenta_destino_id, +m]);
     }
-    efectos.forEach(([idOriginal, delta]) => {
+    efectos.forEach(([idOriginal, deltaSoles]) => {
       const id = cuentaReal(idOriginal);
       const est = cuentasEstado[id];
       const cuenta = cuentasCache.find(c => c.id === id);
       if (!est || !cuenta) return;
+      // Cuenta en dólares: el movimiento se aplica en US$
+      const delta = cuenta.moneda === 'USD' ? Math.sign(deltaSoles) * montoEnCuenta(tx, cuenta) : deltaSoles;
       if (cuenta.tipo === 'Crédito') {
         // En crédito, gastar sube lo usado y pagar lo baja.
         est.saldo -= delta;
@@ -2102,6 +2218,7 @@ function onTxCuentaChange() {
   wrap.classList.toggle('hidden', !mostrar);
   if (!mostrar) document.getElementById('tx-cuotas').value = 1;
   updateCuotasHint();
+  actualizarBloqueUSD('tx');
 }
 
 function updateCuotasHint() {
@@ -2170,15 +2287,21 @@ function registrarCompraEnCuotas(tx, cuenta, est, today) {
 
 // Devuelve un mensaje si la cuenta no alcanza para el monto; null si está bien.
 // Al editar, se descuenta el monto original del mismo movimiento.
-function validarSaldo(cuentaId, monto, editTxId = '') {
+function validarSaldo(cuentaId, monto, editTxId = '', montoCuenta = null) {
   const cuenta = cuentasCache.find(c => c.id === cuentaId);
   const est = cuentasEstado[cuentaId];
   if (!cuenta || !est || !(monto > 0)) return null;
+  if (cuenta.moneda === 'USD') {
+    // Se compara en dólares
+    monto = montoCuenta > 0 ? montoCuenta : fvRedondear(monto / fvUltimoTC());
+  }
+  const money = n => moneyC(n, cuenta);
   let devolver = 0;
   if (editTxId) {
     const orig = monthTransactions.find(t => t.id === editTxId);
     if (orig && orig.cuenta_id === cuentaId && orig.tipo === 'Egreso') {
       devolver = cuenta.tipo === 'Crédito' ? totalCompraCredito(orig) : Number(orig.monto) || 0;
+      if (cuenta.moneda === 'USD') devolver = Number(orig.monto) ? devolver * montoEnCuenta(orig, cuenta) / Number(orig.monto) : 0;
     }
   }
   const ayuda = ' Si ese saldo no es real, corrígelo con ⚖️ en Tarjetas y Cuentas.';
@@ -2211,7 +2334,7 @@ function formatFechaCorta(iso) {
 function calcDineroEnCuentas() {
   const propias = cuentasCache.filter(c =>
     c.activa && !['Crédito', 'Ahorro', 'Pozo'].includes(c.tipo) && cuentasEstado[c.id] && !cuentasEstado[c.id].vinculadaA);
-  const total = propias.reduce((a, c) => a + cuentasEstado[c.id].saldo, 0);
+  const total = propias.reduce((a, c) => a + fvASoles(cuentasEstado[c.id].saldo, c), 0);
   return { propias, total };
 }
 
@@ -2226,8 +2349,8 @@ function renderTarjetasModulo() {
   const otras = activas.filter(c => c.tipo !== 'Crédito' && c.tipo !== 'Ahorro');
 
   const { propias, total: totalDinero } = calcDineroEnCuentas();
-  const totalUsado = creditos.reduce((a, c) => a + cuentasEstado[c.id].usado, 0);
-  const totalLimite = creditos.reduce((a, c) => a + (Number(c.limite_credito) || 0), 0);
+  const totalUsado = creditos.reduce((a, c) => a + fvASoles(cuentasEstado[c.id].usado, c), 0);
+  const totalLimite = creditos.reduce((a, c) => a + fvASoles(Number(c.limite_credito) || 0, c), 0);
   const proximos = creditos
     .filter(c => cuentasEstado[c.id].ciclo?.pago && cuentasEstado[c.id].porPagar > 0)
     .sort((a, b) => cuentasEstado[a.id].ciclo.pago.localeCompare(cuentasEstado[b.id].ciclo.pago));
@@ -2245,7 +2368,7 @@ function renderTarjetasModulo() {
     tile('Crédito usado', moneyH(totalUsado), totalLimite ? `${((totalUsado / totalLimite) * 100).toFixed(0)}% de ${moneyH(totalLimite)}` : '', 'text-rose-400'),
     tile('Crédito disponible', totalLimite ? moneyH(totalLimite - totalUsado) : '—', `${creditos.length} tarjeta(s)`),
     prox
-      ? tile('Próximo pago', moneyH(cuentasEstado[prox.id].porPagar),
+      ? tile('Próximo pago', moneyHC(cuentasEstado[prox.id].porPagar, prox),
           `${escapeHtml(prox.nombre)} · ${formatFechaCorta(cuentasEstado[prox.id].ciclo.pago)} (${describeDias(diasHasta(cuentasEstado[prox.id].ciclo.pago))})`, 'text-amber-400')
       : tile('Próximo pago', '—', 'Sin pagos pendientes')
   ].join('');
@@ -2267,7 +2390,7 @@ function renderTarjetasModulo() {
       <div class="rounded-2xl p-4 border border-slate-700/70 space-y-3" style="background: linear-gradient(135deg, ${escapeHtml(c.color || '#334155')}33, var(--fv-card-end));">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <p class="text-[10px] uppercase tracking-wider text-slate-400">Crédito${c.banco ? ' · ' + escapeHtml(c.banco) : ''}</p>
+            <p class="text-[10px] uppercase tracking-wider text-slate-400">Crédito${c.moneda === 'USD' ? ' · US$' : ''}${c.banco ? ' · ' + escapeHtml(c.banco) : ''}</p>
             <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
           </div>
           <div class="flex gap-1 shrink-0">
@@ -2277,8 +2400,8 @@ function renderTarjetasModulo() {
           </div>
         </div>
         <div class="flex justify-between text-xs">
-          <div><p class="text-slate-400">Disponible</p><p class="text-base font-bold text-white">${est.disponible != null ? moneyH(est.disponible) : '—'}</p></div>
-          <div class="text-right"><p class="text-slate-400">Usado ${limite ? pct.toFixed(0) + '%' : ''}</p><p class="text-base font-bold text-rose-400">${moneyH(est.usado)}</p>${limite ? `<p class="text-[11px] text-slate-400">Línea de crédito: <span class="font-semibold text-slate-300">${moneyH(limite)}</span></p>` : ''}</div>
+          <div><p class="text-slate-400">Disponible</p><p class="text-base font-bold text-white">${est.disponible != null ? moneyHC(est.disponible, c) : '—'}</p></div>
+          <div class="text-right"><p class="text-slate-400">Usado ${limite ? pct.toFixed(0) + '%' : ''}</p><p class="text-base font-bold text-rose-400">${moneyHC(est.usado, c)}</p>${limite ? `<p class="text-[11px] text-slate-400">Línea de crédito: <span class="font-semibold text-slate-300">${moneyHC(limite, c)}</span></p>` : ''}</div>
         </div>
         ${limite ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full ${pct > 80 ? 'bg-rose-500' : pct > 50 ? 'bg-amber-400' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>` : ''}
         <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-700/60">
@@ -2288,7 +2411,7 @@ function renderTarjetasModulo() {
           </div>
           <div class="text-right shrink-0">
             <p class="text-[10px] text-slate-400">A pagar</p>
-            <p class="text-sm font-bold ${est.porPagar > 0 ? 'text-amber-300' : 'text-emerald-400'}">${est.porPagar > 0 ? moneyH(est.porPagar) : 'Pagada'}</p>
+            <p class="text-sm font-bold ${est.porPagar > 0 ? 'text-amber-300' : 'text-emerald-400'}">${est.porPagar > 0 ? moneyHC(est.porPagar, c) : 'Pagada'}</p>
           </div>
         </div>
         ${est.porPagar > 0 ? `<button type="button" onclick="openTransferModal('${c.id}', ${est.porPagar.toFixed(2)})" class="w-full py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30 hover:bg-emerald-500/25">Registrar pago</button>` : ''}
@@ -2305,8 +2428,9 @@ function renderTarjetasModulo() {
   const activasCuotas = comprasEnCuotas.filter(q => q.facturadas < q.n && cuentasCache.find(c => c.id === q.cuentaId)?.activa);
   if (cuotasEl && cuotasCard) {
     cuotasCard.classList.toggle('hidden', !activasCuotas.length);
-    const totalFalta = activasCuotas.reduce((a, q) => a + q.faltaPagar, 0);
-    const totalMes = activasCuotas.reduce((a, q) => a + q.cuota, 0);
+    const ctaDe = q => cuentasCache.find(c => c.id === q.cuentaId);
+    const totalFalta = activasCuotas.reduce((a, q) => a + fvASoles(q.faltaPagar, ctaDe(q)), 0);
+    const totalMes = activasCuotas.reduce((a, q) => a + fvASoles(q.cuota, ctaDe(q)), 0);
     document.getElementById('compras-cuotas-total').innerHTML =
       `Cuotas por mes: ${moneyH(totalMes)} · Falta pagar: ${moneyH(totalFalta)}`;
     cuotasEl.innerHTML = activasCuotas.map(q => {
@@ -2316,11 +2440,11 @@ function renderTarjetasModulo() {
           <div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="text-sm font-medium text-white truncate">${escapeHtml(q.concepto)}</p>
-              <p class="text-[11px] text-slate-400">${escapeHtml(q.cuentaNombre)} · ${escapeHtml(q.fecha)} · precio ${moneyH(q.precio)}${q.intereses > 0.005 ? ` · intereses ${moneyH(q.intereses)}` : ' · sin intereses'}</p>
+              <p class="text-[11px] text-slate-400">${escapeHtml(q.cuentaNombre)} · ${escapeHtml(q.fecha)} · precio ${moneyHC(q.precio, ctaDe(q))}${q.intereses > 0.005 ? ` · intereses ${moneyHC(q.intereses, ctaDe(q))}` : ' · sin intereses'}</p>
             </div>
             <div class="text-right shrink-0">
-              <p class="text-sm font-bold text-white">${moneyH(q.cuota)}<span class="text-[11px] font-normal text-slate-400">/mes</span></p>
-              <p class="text-[11px] text-slate-400">${q.sinCorte ? 'Agrega día de corte a la tarjeta' : `Cuota ${q.facturadas} de ${q.n}`} · falta ${moneyH(q.faltaPagar)}</p>
+              <p class="text-sm font-bold text-white">${moneyHC(q.cuota, ctaDe(q))}<span class="text-[11px] font-normal text-slate-400">/mes</span></p>
+              <p class="text-[11px] text-slate-400">${q.sinCorte ? 'Agrega día de corte a la tarjeta' : `Cuota ${q.facturadas} de ${q.n}`} · falta ${moneyHC(q.faltaPagar, ctaDe(q))}</p>
             </div>
           </div>
           <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-blue-500" style="width:${pct}%"></div></div>
@@ -2335,7 +2459,7 @@ function renderTarjetasModulo() {
         <div class="min-w-0">
           <p class="text-[10px] uppercase tracking-wider text-slate-400">${CUENTA_TIPO_ICON[c.tipo] || ''} ${escapeHtml(c.tipo)}${c.banco ? ' · ' + escapeHtml(c.banco) : ''}</p>
           <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
-          <p class="text-lg font-bold ${est.saldo < 0 ? 'text-rose-400' : 'text-emerald-400'}">${moneyH(est.saldo)}</p>
+          <p class="text-lg font-bold ${est.saldo < 0 ? 'text-rose-400' : 'text-emerald-400'}">${moneyHC(est.saldo, c)}</p>
           ${est.vinculadaA ? `<p class="text-[11px] text-slate-400">🔗 Usa el saldo de ${escapeHtml(getCuentaNombre(est.vinculadaA))}</p>` : ''}
           ${c.tipo === 'Pozo' ? '<p class="text-[11px] text-slate-400">Fuera de tus reportes</p>' : ''}
         </div>
@@ -2356,6 +2480,15 @@ function describeDias(d) {
 }
 
 // --- Crear / editar / archivar cuenta ---
+// Cambia "(S/)" por "(US$)" en las etiquetas del formulario de cuenta
+function fvEtiquetasMonedaCuenta() {
+  const usd = document.getElementById('cuenta-moneda')?.value === 'USD';
+  ['cuenta-saldo-label', 'cuenta-limite-label', 'cuenta-facturado-label'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = el.textContent.replace(/\((S\/|US\$)\)/, usd ? '(US$)' : '(S/)');
+  });
+}
+
 function onCuentaTipoChange() {
   const tipo = document.getElementById('cuenta-tipo').value;
   const esCredito = tipo === 'Crédito';
@@ -2375,6 +2508,7 @@ function onCuentaTipoChange() {
   }
   onCuentaVinculoChange();
   document.getElementById('cuenta-saldo-label').textContent = esCredito ? 'Monto usado hoy (S/)' : 'Saldo actual (S/)';
+  fvEtiquetasMonedaCuenta();
   document.getElementById('cuenta-saldo-help').textContent = esCredito
     ? 'Lo que ya debes en la tarjeta hoy, antes de registrar nuevas compras.'
     : tipo === 'Pozo'
@@ -2396,6 +2530,7 @@ function openCuentaModal(editId = '') {
   document.getElementById('cuenta-archivar-btn').classList.toggle('hidden', !c);
   if (c) {
     document.getElementById('cuenta-tipo').value = c.tipo;
+    document.getElementById('cuenta-moneda').value = c.moneda || 'PEN';
     document.getElementById('cuenta-color').value = c.color || '#10B981';
     document.getElementById('cuenta-nombre').value = c.nombre;
     document.getElementById('cuenta-banco').value = c.banco || '';
@@ -2433,6 +2568,9 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
     dia_corte: esCredito ? numOrNull('cuenta-dia-corte') : null,
     dia_pago: esCredito ? numOrNull('cuenta-dia-pago') : null
   };
+  // Moneda: solo se envía si es US$ o si la base ya tiene la columna (script 17)
+  const moneda = document.getElementById('cuenta-moneda').value;
+  if (moneda === 'USD' || fvMonedaDisponible()) payload.moneda = moneda;
   // Vínculo de billetera: solo se envía si se usa (así funciona aunque falte el script 07).
   const vinculo = tipo === 'Billetera' ? (document.getElementById('cuenta-vinculada').value || null) : null;
   const tenia = editId ? cuentasCache.find(x => x.id === editId)?.cuenta_vinculada_id : null;
@@ -2453,6 +2591,10 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
     }
     if (/saldo_facturado/.test(error.message)) {
       showNotifyModal('Para guardar tarjetas de crédito primero corre el script 16_saldo_facturado.sql en Supabase.', 'Falta un paso', 'error');
+      return;
+    }
+    if (/moneda/.test(error.message)) {
+      showNotifyModal('Para usar cuentas en dólares primero corre el script 17_cuentas_en_dolares.sql en Supabase.', 'Falta un paso', 'error');
       return;
     }
     showNotifyModal('Error al guardar la cuenta: ' + error.message, 'Error', 'error');
@@ -2490,9 +2632,10 @@ function openAjusteModal(id) {
   const esCredito = c.tipo === 'Crédito';
   document.getElementById('ajuste-cuenta-id').value = id;
   document.getElementById('ajuste-modal-title').textContent = `Ajustar ${c.nombre}`;
-  document.getElementById('ajuste-label').textContent = esCredito ? 'Monto usado real hoy (S/)' : 'Saldo real hoy (S/)';
+  const sim = c.moneda === 'USD' ? 'US$' : 'S/';
+  document.getElementById('ajuste-label').textContent = esCredito ? `Monto usado real hoy (${sim})` : `Saldo real hoy (${sim})`;
   document.getElementById('ajuste-help').textContent =
-    `FinVault calcula ${esCredito ? 'un usado' : 'un saldo'} de ${money(est.saldo)}. Escribe lo que muestra tu banco y se corrige sin crear un movimiento.`;
+    `FinVault calcula ${esCredito ? 'un usado' : 'un saldo'} de ${moneyC(est.saldo, c)}. Escribe lo que muestra tu banco y se corrige sin crear un movimiento.`;
   document.getElementById('ajuste-valor').value = est.saldo.toFixed(2);
   openModal('ajuste-modal');
 }
@@ -2531,8 +2674,19 @@ function openTransferModal(destinoId = '', monto = '') {
     const primeraNoCredito = cuentasCache.find(c => c.activa && c.tipo !== 'Crédito' && c.tipo !== 'Ahorro' && c.id !== destinoId);
     if (primeraNoCredito) origenSel.value = primeraNoCredito.id;
   }
-  if (monto) document.getElementById('tr-monto').value = monto;
+  if (monto) {
+    if (cuentaEsUSD(destinoId)) {
+      // Pago de tarjeta en dólares: el monto a pagar viene en US$
+      const tc = fvUltimoTC();
+      document.getElementById('tr-tc').value = tc;
+      document.getElementById('tr-monto').value = fvRedondear(Number(monto) * tc).toFixed(2);
+    } else {
+      document.getElementById('tr-monto').value = monto;
+    }
+  }
   document.getElementById('tr-fecha').value = getLocalTodayISO();
+  actualizarBloqueUSD('tr');
+  if (monto && cuentaEsUSD(destinoId)) document.getElementById('tr-usd').value = Number(monto).toFixed(2);
   openModal('transfer-modal');
 }
 
@@ -2549,7 +2703,8 @@ document.getElementById('transfer-form')?.addEventListener('submit', async (e) =
   const nota = document.getElementById('tr-nota').value.trim();
   const esPagoTarjeta = destino?.tipo === 'Crédito';
   const aportePozo = destino?.tipo === 'Pozo' && !esPozo(origenId); // tu aporte al pozo sí es tu gasto
-  const errSaldo = validarSaldo(origenId, parseFloat(document.getElementById('tr-monto').value));
+  const monedaTr = monedaDesdeForm('tr');
+  const errSaldo = validarSaldo(origenId, parseFloat(document.getElementById('tr-monto').value), '', monedaTr.monto_cuenta);
   if (errSaldo) {
     showNotifyModal(errSaldo, 'Saldo insuficiente', 'error');
     return;
@@ -2567,6 +2722,7 @@ document.getElementById('transfer-form')?.addEventListener('submit', async (e) =
     medio_pago: getCuentaNombre(origenId),
     cuenta_id: origenId,
     cuenta_destino_id: destinoId,
+    ...monedaTr,
     num_operacion: document.getElementById('tr-num-operacion').value.trim().toUpperCase(),
     voucher_url: '',
     nota,
@@ -4493,7 +4649,7 @@ async function renderProximosPagos() {
   cuentasCache.filter(c => c.activa && c.tipo === 'Crédito').forEach(c => {
     const est = cuentasEstado[c.id];
     if (est?.ciclo?.pago && est.porPagar > 0 && est.ciclo.pago <= limiteISO) {
-      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: est.porPagar });
+      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: fvASoles(est.porPagar, c) });
     }
   });
 
@@ -4632,7 +4788,7 @@ function calPagosProgramados(ym) {
   cuentasCache.filter(c => c.activa && c.tipo === 'Crédito').forEach(c => {
     const est = cuentasEstado[c.id];
     if (est?.ciclo?.pago && est.porPagar > 0 && est.ciclo.pago.slice(0, 7) === ym) {
-      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: est.porPagar });
+      items.push({ fecha: est.ciclo.pago, nombre: c.nombre, tipo: 'Tarjeta', monto: fvASoles(est.porPagar, c) });
     }
   });
   return items;

@@ -979,6 +979,9 @@ fvAdd([
   ['Comprobante', 'Receipt', 'Comprovante']
 ]);
 fvAddPatterns([
+  [/^"(.+)" está en dólares\. Escribe el monto en soles; se descuenta en US\$ con este tipo de cambio\. Si el banco cobró otro monto en dólares, corrígelo aquí\.$/, '"$1" is in dollars. Enter the amount in soles; it is deducted in US$ at this exchange rate. If the bank charged a different dollar amount, correct it here.', '"$1" está em dólares. Digite o valor em soles; ele é descontado em US$ com esta taxa de câmbio. Se o banco cobrou outro valor em dólares, corrija aqui.']
+]);
+fvAddPatterns([
   [/^PRIMEROS PASOS · (\d+) DE (\d+)$/, 'GETTING STARTED · $1 OF $2', 'PRIMEIROS PASSOS · $1 DE $2'],
   [/^No se pudo deshacer: (.+)$/, 'Could not undo: $1', 'Não foi possível desfazer: $1']
 ]);
@@ -1029,7 +1032,15 @@ fvAdd([
   ['Tus datos son solo tuyos', 'Your data is yours alone', 'Seus dados são só seus'],
   ['Cada usuario ve únicamente su información, con bloqueo por PIN.', 'Each user sees only their own information, with PIN lock.', 'Cada usuário vê apenas suas informações, com bloqueio por PIN.'],
   ['Términos de uso', 'Terms of use', 'Termos de uso'],
-  ['Política de privacidad', 'Privacy policy', 'Política de privacidade']
+  ['Política de privacidad', 'Privacy policy', 'Política de privacidade'],
+  ['Moneda de la cuenta', 'Account currency', 'Moeda da conta'],
+  ['Soles (S/)', 'Soles (S/)', 'Soles (S/)'],
+  ['Dólares (US$)', 'Dollars (US$)', 'Dólares (US$)'],
+  ['Tipo de cambio', 'Exchange rate', 'Taxa de câmbio'],
+  ['Monto en US$', 'Amount in US$', 'Valor em US$'],
+  ['Saldo actual (US$)', 'Current balance (US$)', 'Saldo atual (US$)'],
+  ['Monto usado hoy (US$)', 'Amount used today (US$)', 'Valor usado hoje (US$)'],
+  ['Límite (US$)', 'Limit (US$)', 'Limite (US$)']
 ]);
 fvAdd([
   ['Calendario', 'Calendar', 'Calendário'],
