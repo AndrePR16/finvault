@@ -1210,3 +1210,37 @@ fvAdd([
 fvAdd([
   ['Cuota de junta', 'Savings circle payment', 'Parcela de consórcio']
 ]);
+fvAdd([
+  ['Avisos de pagos', 'Payment reminders', 'Avisos de pagamentos'],
+  ['🔔 Avisos de pagos', '🔔 Payment reminders', '🔔 Avisos de pagamentos'],
+  ['Te avisamos en este dispositivo cuando un pago recurrente, una cuota de deuda o el pago de una tarjeta está por vencer, aunque FinVault esté cerrado. El aviso llega cada mañana a las 8:00 a. m.', 'We notify you on this device when a recurring payment, a debt installment or a card payment is coming due, even when FinVault is closed. Reminders arrive every morning at 8:00 a.m.', 'Avisamos neste dispositivo quando um pagamento recorrente, uma parcela de dívida ou o pagamento de um cartão está para vencer, mesmo com o FinVault fechado. O aviso chega toda manhã às 8:00.'],
+  ['En iPhone, primero agrega FinVault a la pantalla de inicio (botón Compartir → «Agregar a inicio») y ábrelo desde ese icono. Luego vuelve aquí.', 'On iPhone, first add FinVault to your Home Screen (Share button → “Add to Home Screen”) and open it from that icon. Then come back here.', 'No iPhone, primeiro adicione o FinVault à tela de início (botão Compartilhar → “Adicionar à Tela de Início”) e abra-o por esse ícone. Depois volte aqui.'],
+  ['Avisarme', 'Remind me', 'Avisar-me'],
+  ['Solo el mismo día del pago', 'Only on the due date', 'Somente no dia do pagamento'],
+  ['Un día antes y el mismo día', 'One day before and on the due date', 'Um dia antes e no próprio dia'],
+  ['Desde 3 días antes', 'Starting 3 days before', 'A partir de 3 dias antes'],
+  ['Desactivar', 'Turn off', 'Desativar'],
+  ['Enviar prueba', 'Send test', 'Enviar teste'],
+  ['Activar avisos', 'Turn on reminders', 'Ativar avisos'],
+  ['Activados en este dispositivo.', 'On for this device.', 'Ativados neste dispositivo.'],
+  ['Desactivados en este dispositivo.', 'Off for this device.', 'Desativados neste dispositivo.'],
+  ['Este navegador aún no puede recibir avisos.', 'This browser can’t receive reminders yet.', 'Este navegador ainda não pode receber avisos.'],
+  ['Este navegador no puede recibir avisos. Prueba con Chrome, Edge o la app instalada.', 'This browser can’t receive reminders. Try Chrome, Edge or the installed app.', 'Este navegador não pode receber avisos. Tente o Chrome, o Edge ou o app instalado.'],
+  ['Los avisos están bloqueados para FinVault. Actívalos en los permisos del navegador (ícono del candado junto a la dirección) y vuelve a intentar.', 'Notifications are blocked for FinVault. Allow them in the browser’s site permissions (lock icon next to the address) and try again.', 'Os avisos estão bloqueados para o FinVault. Ative-os nas permissões do navegador (ícone de cadeado ao lado do endereço) e tente de novo.'],
+  ['Primero agrega FinVault a la pantalla de inicio y ábrelo desde ese icono.', 'First add FinVault to your Home Screen and open it from that icon.', 'Primeiro adicione o FinVault à tela de início e abra-o por esse ícone.'],
+  ['Falta configurar la clave de avisos en la app.', 'The reminders key is not set up in the app.', 'Falta configurar a chave de avisos no app.'],
+  ['No se dio permiso para mostrar avisos.', 'Permission to show notifications was not granted.', 'A permissão para mostrar avisos não foi concedida.'],
+  ['Falta preparar la base de datos para los avisos (script 18).', 'The database is not ready for reminders yet (script 18).', 'O banco de dados ainda não está pronto para os avisos (script 18).'],
+  ['Se guardaron tus avisos.', 'Your reminders were saved.', 'Seus avisos foram salvos.'],
+  ['Avisos activados en este dispositivo.', 'Reminders turned on for this device.', 'Avisos ativados neste dispositivo.'],
+  ['Avisos desactivados en este dispositivo.', 'Reminders turned off for this device.', 'Avisos desativados neste dispositivo.'],
+  ['El servicio de avisos aún no está instalado o no respondió. Inténtalo más tarde.', 'The reminders service is not installed yet or did not respond. Try again later.', 'O serviço de avisos ainda não está instalado ou não respondeu. Tente mais tarde.'],
+  ['No se encontró este dispositivo. Desactiva y vuelve a activar los avisos.', 'This device was not found. Turn reminders off and on again.', 'Este dispositivo não foi encontrado. Desative e ative os avisos de novo.'],
+  ['Aviso de prueba enviado. Debe llegar en unos segundos.', 'Test reminder sent. It should arrive in a few seconds.', 'Aviso de teste enviado. Deve chegar em alguns segundos.']
+]);
+fvAddPatterns([
+  [/^No se pudo guardar: (.+)$/, 'Could not save: $1', 'Não foi possível salvar: $1'],
+  [/^No se pudieron activar los avisos: (.+)$/, 'Could not turn on reminders: $1', 'Não foi possível ativar os avisos: $1'],
+  [/^No se pudieron desactivar: (.+)$/, 'Could not turn off: $1', 'Não foi possível desativar: $1'],
+  [/^No se pudo enviar la prueba: (.+)$/, 'Could not send the test: $1', 'Não foi possível enviar o teste: $1']
+]);

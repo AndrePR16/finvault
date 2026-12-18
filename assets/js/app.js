@@ -592,6 +592,7 @@ async function checkSession() {
       onTxTipoChange();
       startSessionTracking(); // el registro de la sesión no bloquea la carga
       iniciarTiempoReal();    // cambios desde otros dispositivos al instante
+      sincronizarAvisos();    // avisos de pagos en este dispositivo (si los activó)
       // Primero lo que necesita el resumen (presupuestos y préstamos), en paralelo; luego el resto, también en paralelo.
       await Promise.all([loadPresupuestos(), loadPrestamos()]);
       loadMetas();
@@ -5417,3 +5418,198 @@ async function eliminarClasificacion(clasificacion) {
     await loadCatalogo(); renderCatalogoAdmin();
   });
 }
+
+// ============================================================================
+// AVISOS DE PAGOS EN EL CELULAR (notificaciones push)
+// El navegador entrega una "suscripción" (endpoint + claves) que se guarda en
+// push_suscripciones. Cada mañana la función avisos-pagos de Supabase revisa
+// los pagos próximos y envía el aviso, aunque la app esté cerrada.
+// ============================================================================
+function fvPushSoportado() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+function fvEsIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function fvEsAppInstalada() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function fvBase64UrlABytes(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+function fvNombreDispositivo() {
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return 'Android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Mac/i.test(ua)) return 'Mac';
+  return 'Otro';
+}
+function avisosClave() {
+  const uid = currentUserProfile?.user_id;
+  return uid ? 'fv-avisos-' + uid : null;
+}
+async function fvSuscripcionPush() {
+  if (!fvPushSoportado()) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+function avisosError(msg) {
+  const el = document.getElementById('avisos-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+async function pintarEstadoAvisos() {
+  const estado = document.getElementById('avisos-estado');
+  const activarBtn = document.getElementById('avisos-activar-btn');
+  const iosNota = document.getElementById('avisos-ios');
+  const necesitaInstalar = fvEsIOS() && !fvEsAppInstalada();
+  iosNota?.classList.toggle('hidden', !necesitaInstalar);
+
+  let activo = false;
+  if (!fvPushSoportado()) {
+    estado.textContent = necesitaInstalar
+      ? 'Este navegador aún no puede recibir avisos.'
+      : 'Este navegador no puede recibir avisos. Prueba con Chrome, Edge o la app instalada.';
+    estado.dataset.estado = 'no';
+    activarBtn.disabled = true;
+  } else if (Notification.permission === 'denied') {
+    estado.textContent = 'Los avisos están bloqueados para FinVault. Actívalos en los permisos del navegador (ícono del candado junto a la dirección) y vuelve a intentar.';
+    estado.dataset.estado = 'no';
+    activarBtn.disabled = true;
+  } else {
+    const sub = await fvSuscripcionPush().catch(() => null);
+    activo = !!sub && Notification.permission === 'granted' && !!localStorage.getItem(avisosClave());
+    estado.textContent = activo ? 'Activados en este dispositivo.' : 'Desactivados en este dispositivo.';
+    estado.dataset.estado = activo ? 'si' : 'off';
+    activarBtn.disabled = false;
+  }
+  activarBtn.textContent = activo ? 'Guardar' : 'Activar avisos';
+  document.getElementById('avisos-desactivar-btn')?.classList.toggle('hidden', !activo);
+  document.getElementById('avisos-prueba-btn')?.classList.toggle('hidden', !activo);
+}
+
+async function openAvisosConfig() {
+  avisosError('');
+  const guardado = JSON.parse(localStorage.getItem(avisosClave()) || 'null');
+  document.getElementById('avisos-dias').value = String(guardado?.dias ?? 1);
+  if (window.innerWidth < 768) toggleSidebar(false);
+  openModal('avisos-modal');
+  await pintarEstadoAvisos();
+}
+
+// Guarda (o actualiza) la suscripción de este dispositivo en Supabase
+async function registrarSuscripcion(sub, dias) {
+  const j = sub.toJSON();
+  const { error } = await sb.rpc('registrar_suscripcion_push', {
+    p_endpoint: j.endpoint,
+    p_p256dh: j.keys?.p256dh,
+    p_auth: j.keys?.auth,
+    p_dias_antes: dias,
+    p_idioma: typeof FV_LANG !== 'undefined' ? FV_LANG : 'es',
+    p_simbolo: typeof FV_SIMBOLO !== 'undefined' ? FV_SIMBOLO : 'S/',
+    p_dispositivo: fvNombreDispositivo()
+  });
+  return error;
+}
+
+async function activarAvisos() {
+  avisosError('');
+  const btn = document.getElementById('avisos-activar-btn');
+  const dias = Number(document.getElementById('avisos-dias').value) || 0;
+  if (fvEsIOS() && !fvEsAppInstalada()) {
+    return avisosError('Primero agrega FinVault a la pantalla de inicio y ábrelo desde ese icono.');
+  }
+  if (typeof FV_VAPID_PUBLICA === 'undefined' || !FV_VAPID_PUBLICA) {
+    return avisosError('Falta configurar la clave de avisos en la app.');
+  }
+  btn.disabled = true;
+  try {
+    const permiso = await Notification.requestPermission();
+    if (permiso !== 'granted') {
+      await pintarEstadoAvisos();
+      return avisosError('No se dio permiso para mostrar avisos.');
+    }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: fvBase64UrlABytes(FV_VAPID_PUBLICA)
+      });
+    }
+    const error = await registrarSuscripcion(sub, dias);
+    if (error) {
+      const falta = /registrar_suscripcion_push|push_suscripciones|schema cache/i.test(error.message || '');
+      return avisosError(falta
+        ? 'Falta preparar la base de datos para los avisos (script 18).'
+        : 'No se pudo guardar: ' + error.message);
+    }
+    const eraActivo = !!localStorage.getItem(avisosClave());
+    localStorage.setItem(avisosClave(), JSON.stringify({ dias }));
+    closeModal('avisos-modal');
+    showToast(eraActivo ? 'Se guardaron tus avisos.' : 'Avisos activados en este dispositivo.');
+  } catch (e) {
+    avisosError('No se pudieron activar los avisos: ' + (e?.message || e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function desactivarAvisos() {
+  avisosError('');
+  try {
+    const sub = await fvSuscripcionPush();
+    if (sub) {
+      await sb.from('push_suscripciones').delete().eq('endpoint', sub.endpoint);
+      await sub.unsubscribe();
+    }
+    localStorage.removeItem(avisosClave());
+    closeModal('avisos-modal');
+    showToast('Avisos desactivados en este dispositivo.');
+  } catch (e) {
+    avisosError('No se pudieron desactivar: ' + (e?.message || e));
+  }
+}
+
+async function probarAvisos() {
+  avisosError('');
+  const btn = document.getElementById('avisos-prueba-btn');
+  btn.disabled = true;
+  try {
+    const { data, error } = await sb.functions.invoke('avisos-pagos', { body: { prueba: true } });
+    if (error) {
+      return avisosError('El servicio de avisos aún no está instalado o no respondió. Inténtalo más tarde.');
+    }
+    if (!data?.enviados) return avisosError('No se encontró este dispositivo. Desactiva y vuelve a activar los avisos.');
+    showToast('Aviso de prueba enviado. Debe llegar en unos segundos.');
+  } catch (e) {
+    avisosError('No se pudo enviar la prueba: ' + (e?.message || e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// Al entrar: si este usuario ya tenía avisos en este dispositivo, actualiza idioma y moneda
+async function sincronizarAvisos() {
+  try {
+    const conf = JSON.parse(localStorage.getItem(avisosClave()) || 'null');
+    if (!conf || !fvPushSoportado() || Notification.permission !== 'granted') return;
+    const sub = await fvSuscripcionPush();
+    if (sub) await registrarSuscripcion(sub, conf.dias ?? 1);
+    else localStorage.removeItem(avisosClave());
+  } catch (_) { /* sin red o sin script 18: no pasa nada */ }
+}
+
+// Al tocar un aviso con la app ya abierta, el service worker pide ir al Resumen
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.tipo === 'fv-abrir-modulo' && !document.getElementById('app-screen')?.classList.contains('hidden')) {
+    const nav = document.querySelector('[data-module="mod-resumen"]');
+    if (nav && !nav.classList.contains('hidden')) switchModule('mod-resumen');
+  }
+});
