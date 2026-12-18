@@ -573,6 +573,7 @@ async function checkSession() {
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
     negCargado = false; negocioActivo = null; negMovCache = []; // otro usuario pudo entrar antes
     aplicarEspacio(getEspacio());
+    if (isSuperadmin) document.getElementById('fv-bnav-personal')?.classList.add('hidden');
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
     document.getElementById('nav-catalogo')?.classList.toggle('hidden', !isSuperadmin);
@@ -580,7 +581,8 @@ async function checkSession() {
     document.getElementById('month-selector')?.classList.toggle('hidden', isSuperadmin);
 
     ['mod-resumen', 'mod-calendario', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-negocio', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
-      document.querySelector(`[data-module="${mod}"]`)?.classList.toggle('hidden', isSuperadmin);
+      // Todos los botones del módulo: menú lateral y barra inferior del celular
+      document.querySelectorAll(`[data-module="${mod}"]`).forEach(el => el.classList.toggle('hidden', isSuperadmin));
     });
 
     if (isSuperadmin) {
