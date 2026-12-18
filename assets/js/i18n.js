@@ -1351,3 +1351,35 @@ fvAddPatterns([
   [/^La venta se guardó, pero no el cobro: (.+)$/, 'The sale was saved, but not the collection: $1', 'A venda foi salva, mas não o recebimento: $1'],
   [/^No se pudo restaurar: (.+)$/, 'Could not restore: $1', 'Não foi possível restaurar: $1']
 ]);
+fvAdd([
+  ['Resumen del negocio', 'Business overview', 'Resumo do negócio'],
+  ['Tu negocio en un libro aparte: no se mezcla con tus finanzas personales.', 'Your business in a separate book: it does not mix with your personal finances.', 'Seu negócio num livro separado: não se mistura com suas finanças pessoais.'],
+  ['Exportar mes a Excel', 'Export month to Excel', 'Exportar mês para Excel'],
+  ['Ver todo', 'See all', 'Ver tudo'],
+  ['Ventas y cobros', 'Sales and collections', 'Vendas e recebimentos'],
+  ['+ Nueva venta', '+ New sale', '+ Nova venda'],
+  ['Ventas que aún no te pagan completas, de todos los meses. Toca Cobrar cuando te paguen.', 'Sales not yet fully paid, from every month. Tap Collect when you get paid.', 'Vendas ainda não pagas por completo, de todos os meses. Toque em Receber quando te pagarem.'],
+  ['Gastos e inversión', 'Expenses and investment', 'Gastos e investimento'],
+  ['+ Inversión', '+ Investment', '+ Investimento'],
+  ['+ Nuevo gasto', '+ New expense', '+ Novo gasto'],
+  ['Clientes', 'Customers', 'Clientes'],
+  ['Lo que te compró cada cliente y lo que aún te debe. Se arma solo con el nombre que escribes en cada venta.', 'What each customer bought and still owes you. Built from the name you type on each sale.', 'O que cada cliente comprou e ainda te deve. Montado com o nome que você escreve em cada venda.'],
+  ['Buscar cliente…', 'Search customer…', 'Buscar cliente…'],
+  ['Personal', 'Personal', 'Pessoal'],
+  ['Negocio', 'Business', 'Negócio'],
+  ['No hay ventas en este mes.', 'No sales this month.', 'Não há vendas neste mês.'],
+  ['No hay gastos del negocio en este mes.', 'No business expenses this month.', 'Não há gastos do negócio neste mês.'],
+  ['Ningún cliente coincide con la búsqueda.', 'No customer matches your search.', 'Nenhum cliente corresponde à busca.'],
+  ['Aún no hay clientes. Escribe el nombre del cliente al registrar una venta.', 'No customers yet. Type the customer’s name when you record a sale.', 'Ainda não há clientes. Escreva o nome do cliente ao registrar uma venda.'],
+  ['Al día', 'Up to date', 'Em dia'],
+  ['Debe', 'Owes', 'Deve'],
+  ['Última', 'Last', 'Última'],
+  ['Total', 'Total', 'Total'],
+  ['Total por cobrar', 'Total receivable', 'Total a receber'],
+  ['Desactivado', 'Off', 'Desativado'],
+  ['Activado: puede llevar las cuentas de su negocio', 'On: can keep their business books', 'Ativado: pode controlar as contas do seu negócio'],
+  ['Falta preparar la base de datos para el permiso Mi negocio (script 20).', 'The database is not ready for the My business permission yet (script 20).', 'O banco de dados ainda não está pronto para a permissão Meu negócio (script 20).']
+]);
+fvAddPatterns([
+  [/^(\d+) venta\(s\)$/, '$1 sale(s)', '$1 venda(s)']
+]);

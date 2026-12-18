@@ -13,11 +13,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121804" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121805" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121804" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121805" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -333,11 +333,19 @@
     </header>
 
     <!-- BARRA INFERIOR (solo celular) -->
-    <nav class="fv-bnav" aria-label="Navegación principal">
+    <nav id="fv-bnav-personal" class="fv-bnav" aria-label="Navegación principal">
       <button type="button" class="fv-bnav-item active" data-module="mod-resumen" onclick="switchModule('mod-resumen')"><span class="fv-ico" data-ico="home" data-ico-size="22"></span><span>Inicio</span></button>
       <button type="button" class="fv-bnav-item" data-module="mod-movimientos" onclick="switchModule('mod-movimientos')"><span class="fv-ico" data-ico="list" data-ico-size="22"></span><span>Movimientos</span></button>
       <div class="flex justify-center"><button type="button" class="fv-bnav-fab" onclick="openNewMovementModal()" aria-label="Registrar movimiento" title="Registrar movimiento"><span class="fv-ico" data-ico="plus" data-ico-size="26"></span></button></div>
       <button type="button" class="fv-bnav-item" data-module="mod-tarjetas" onclick="switchModule('mod-tarjetas')"><span class="fv-ico" data-ico="card" data-ico-size="22"></span><span>Cuentas</span></button>
+      <button type="button" class="fv-bnav-item" onclick="toggleSidebar()"><span class="fv-ico" data-ico="more" data-ico-size="22"></span><span>Más</span></button>
+    </nav>
+
+    <nav id="fv-bnav-negocio" class="fv-bnav hidden" aria-label="Navegación del negocio">
+      <button type="button" class="fv-bnav-item" data-module="mod-negocio" onclick="switchModule('mod-negocio')"><span class="fv-ico" data-ico="home" data-ico-size="22"></span><span>Inicio</span></button>
+      <button type="button" class="fv-bnav-item" data-module="mod-neg-ventas" onclick="switchModule('mod-neg-ventas')"><span class="fv-ico" data-ico="up" data-ico-size="22"></span><span>Ventas</span></button>
+      <div class="flex justify-center"><button type="button" class="fv-bnav-fab" onclick="openNegMovModal('Venta')" aria-label="Nueva venta" title="Nueva venta"><span class="fv-ico" data-ico="plus" data-ico-size="26"></span></button></div>
+      <button type="button" class="fv-bnav-item" data-module="mod-neg-cobrar" onclick="switchModule('mod-neg-cobrar')"><span class="fv-ico" data-ico="check" data-ico-size="22"></span><span>Por cobrar</span></button>
       <button type="button" class="fv-bnav-item" onclick="toggleSidebar()"><span class="fv-ico" data-ico="more" data-ico-size="22"></span><span>Más</span></button>
     </nav>
 
@@ -358,6 +366,43 @@
       <aside id="app-sidebar"
         class="fixed md:sticky top-[63px] left-0 z-30 h-[calc(100vh-63px)] w-64 max-w-[85vw] bg-[#0B1221] border-r border-slate-800 flex flex-col justify-between transition-all duration-200 -translate-x-full md:translate-x-0 shrink-0">
         <nav class="p-3 space-y-1.5 overflow-y-auto">
+          <!-- Selector de espacio: Personal / Negocio (solo con permiso "Mi negocio") -->
+          <div id="fv-espacio" class="hidden pb-2 mb-1 border-b border-slate-800">
+            <div class="fv-espacio-switch" role="tablist">
+              <button type="button" data-espacio="personal" onclick="cambiarEspacio('personal')" role="tab">Personal</button>
+              <button type="button" data-espacio="negocio" onclick="cambiarEspacio('negocio')" role="tab">Negocio</button>
+            </div>
+          </div>
+
+          <div id="nav-negocio" class="hidden space-y-1.5">
+            <div id="neg-selector-wrap" class="flex items-center gap-1.5 pb-1" style="display:none">
+              <select id="neg-selector" onchange="cambiarNegocio(this.value)" class="fv-input-sm flex-1 min-w-0" data-no-i18n></select>
+              <button type="button" onclick="openNegocioModal(true)" class="fv-btn-secondary fv-btn-ico" title="Editar negocio"><span class="fv-ico" data-ico="edit"></span></button>
+              <button type="button" onclick="openNegocioModal(false)" class="fv-btn-secondary fv-btn-ico" title="Nuevo negocio"><span class="fv-ico" data-ico="plus"></span></button>
+            </div>
+            <button type="button" data-module="mod-negocio" onclick="switchModule('mod-negocio')"
+              class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+              <span class="fv-ico" data-ico="chart"></span><span>Resumen del negocio</span>
+            </button>
+            <button type="button" data-module="mod-neg-ventas" onclick="switchModule('mod-neg-ventas')"
+              class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+              <span class="fv-ico" data-ico="up"></span><span>Ventas y cobros</span>
+            </button>
+            <button type="button" data-module="mod-neg-cobrar" onclick="switchModule('mod-neg-cobrar')"
+              class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+              <span class="fv-ico" data-ico="check"></span><span>Por cobrar</span>
+            </button>
+            <button type="button" data-module="mod-neg-gastos" onclick="switchModule('mod-neg-gastos')"
+              class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+              <span class="fv-ico" data-ico="down"></span><span>Gastos e inversión</span>
+            </button>
+            <button type="button" data-module="mod-neg-clientes" onclick="switchModule('mod-neg-clientes')"
+              class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
+              <span class="fv-ico" data-ico="users"></span><span>Clientes</span>
+            </button>
+          </div>
+
+          <div id="nav-personal" class="space-y-1.5">
           <button type="button" data-module="mod-resumen" onclick="switchModule('mod-resumen')"
             class="nav-item active w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
             <span class="fv-ico" data-ico="chart"></span>
@@ -400,12 +445,6 @@
             <span>Amigos y préstamos</span>
           </button>
 
-          <button type="button" data-module="mod-negocio" onclick="switchModule('mod-negocio')"
-            class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
-            <span class="fv-ico" data-ico="briefcase"></span>
-            <span>Mi negocio</span>
-          </button>
-
           <button type="button" data-module="mod-recurrentes" onclick="switchModule('mod-recurrentes')"
             class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
             <span class="fv-ico" data-ico="repeat"></span>
@@ -417,6 +456,8 @@
             <span class="fv-ico" data-ico="shield"></span>
             <span>Bóveda de Garantías & Equipamiento</span>
           </button>
+
+          </div>
 
           <button type="button" id="nav-usuarios" data-module="mod-usuarios" onclick="switchModule('mod-usuarios')"
             class="nav-item hidden w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition">
@@ -1003,32 +1044,26 @@
           <div id="prestamos-cerrados" class="fv-card p-4 hidden divide-y divide-slate-800/80"></div>
         </section>
 
+        <!-- ================================================================ -->
+        <!-- ESPACIO NEGOCIO (solo usuarios con el permiso "Mi negocio")      -->
+        <!-- ================================================================ -->
         <section id="mod-negocio" class="module-view hidden space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-lg font-bold text-white">Mi negocio</h2>
-              <p class="text-xs text-slate-400">Ventas, cobros, gastos e inversión de tu negocio, en un libro aparte: no se mezcla con tus finanzas personales.</p>
+              <h2 class="text-lg font-bold text-white neg-titulo">Resumen del negocio</h2>
+              <p class="text-xs text-slate-400">Tu negocio en un libro aparte: no se mezcla con tus finanzas personales.</p>
             </div>
-            <div id="neg-acciones" class="hidden"><div class="flex flex-wrap items-center gap-2">
-              <select id="neg-selector" onchange="cambiarNegocio(this.value)" class="fv-input-sm" data-no-i18n></select>
-              <button type="button" onclick="openNegocioModal(true)" class="fv-btn-secondary fv-btn-ico" title="Editar negocio"><span class="fv-ico" data-ico="edit"></span></button>
-              <button type="button" onclick="openNegocioModal(false)" class="fv-btn-secondary">+ Negocio</button>
-              <button type="button" onclick="exportarNegocio()" class="fv-btn-secondary">Exportar</button>
-            </div></div>
+            <button type="button" onclick="exportarNegocio()" class="fv-btn-secondary neg-con-datos">Exportar mes a Excel</button>
           </div>
-
-          <div id="neg-vacio" class="hidden"></div>
-
-          <div id="neg-contenido" class="hidden space-y-4">
-            <div class="fv-quick fv-neg-quick">
+          <div class="neg-vacio hidden"></div>
+          <div class="neg-con-datos space-y-4">
+            <div class="fv-quick">
               <button type="button" onclick="openNegMovModal('Venta')" class="fv-quick-btn"><span class="fv-ico text-emerald-400" data-ico="up"></span><span>Venta</span></button>
               <button type="button" onclick="openNegMovModal('Gasto')" class="fv-quick-btn"><span class="fv-ico text-rose-400" data-ico="down"></span><span>Gasto</span></button>
               <button type="button" onclick="openNegMovModal('Inversión')" class="fv-quick-btn"><span class="fv-ico text-amber-400" data-ico="briefcase"></span><span>Inversión</span></button>
               <button type="button" onclick="abrirPorCobrar()" class="fv-quick-btn"><span class="fv-ico text-blue-400" data-ico="check"></span><span>Cobrar</span></button>
             </div>
-
             <div id="neg-kpis" class="grid grid-cols-2 lg:grid-cols-3 gap-3"></div>
-
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div class="fv-card p-4 fv-neg-span2">
                 <div class="flex items-center justify-between">
@@ -1038,35 +1073,90 @@
                 <div class="fv-neg-chart"><canvas id="chart-negocio"></canvas></div>
               </div>
               <div class="fv-card p-4">
-                <h3 class="text-sm font-semibold text-white">Gastos del mes por categoría</h3>
-                <div id="neg-gastos-cat" class="mt-3 space-y-2.5"></div>
-              </div>
-            </div>
-
-            <div id="neg-por-cobrar-card" class="fv-card p-4">
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-semibold text-white">Por cobrar</h3>
-                <span id="neg-por-cobrar-total" class="text-[11px] text-slate-400"></span>
-              </div>
-              <div id="neg-por-cobrar" class="mt-2 divide-y divide-slate-800/80"></div>
-            </div>
-
-            <div class="fv-card p-4 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="text-sm font-semibold text-white">Movimientos del mes</h3>
-                <div class="flex items-center gap-2">
-                  <label for="neg-filtro-tipo" class="text-xs text-slate-400">🔎 Filtrar:</label>
-                  <select id="neg-filtro-tipo" onchange="renderNegocioMovimientos()" class="fv-input-sm">
-                    <option value="Todos">Todos</option>
-                    <option value="Venta">Ventas</option>
-                    <option value="Cobro">Cobros</option>
-                    <option value="Gasto">Gastos</option>
-                    <option value="Inversión">Inversión</option>
-                  </select>
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-semibold text-white">Por cobrar</h3>
+                  <button type="button" onclick="switchModule('mod-neg-cobrar')" class="text-[11px] text-blue-400">Ver todo</button>
                 </div>
+                <div id="neg-por-cobrar-mini" class="mt-2 divide-y divide-slate-800/80"></div>
               </div>
-              <div id="neg-movimientos" class="divide-y divide-slate-800/80"></div>
             </div>
+          </div>
+        </section>
+
+        <section id="mod-neg-ventas" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Ventas y cobros</h2>
+              <p id="neg-ventas-resumen" class="text-xs text-slate-400"></p>
+            </div>
+            <button type="button" onclick="openNegMovModal('Venta')" class="fv-btn-primary neg-con-datos">+ Nueva venta</button>
+          </div>
+          <div class="neg-vacio hidden"></div>
+          <div class="neg-con-datos fv-card p-4 space-y-3">
+            <div class="flex items-center gap-2">
+              <label for="neg-filtro-ventas" class="text-xs text-slate-400">🔎 Filtrar:</label>
+              <select id="neg-filtro-ventas" onchange="renderNegocio()" class="fv-input-sm">
+                <option value="Todos">Todos</option>
+                <option value="Venta">Ventas</option>
+                <option value="Cobro">Cobros</option>
+              </select>
+            </div>
+            <div id="neg-lista-ventas" class="divide-y divide-slate-800/80"></div>
+          </div>
+        </section>
+
+        <section id="mod-neg-cobrar" class="module-view hidden space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Por cobrar</h2>
+            <p class="text-xs text-slate-400">Ventas que aún no te pagan completas, de todos los meses. Toca Cobrar cuando te paguen.</p>
+            <p id="neg-por-cobrar-total" class="text-[11px] text-slate-400 mt-1"></p>
+          </div>
+          <div class="neg-vacio hidden"></div>
+          <div class="neg-con-datos fv-card p-4">
+            <div id="neg-por-cobrar" class="divide-y divide-slate-800/80"></div>
+          </div>
+        </section>
+
+        <section id="mod-neg-gastos" class="module-view hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">Gastos e inversión</h2>
+              <p id="neg-gastos-resumen" class="text-xs text-slate-400"></p>
+            </div>
+            <div class="flex flex-wrap gap-2 neg-con-datos">
+              <button type="button" onclick="openNegMovModal('Inversión')" class="fv-btn-secondary">+ Inversión</button>
+              <button type="button" onclick="openNegMovModal('Gasto')" class="fv-btn-primary">+ Nuevo gasto</button>
+            </div>
+          </div>
+          <div class="neg-vacio hidden"></div>
+          <div class="neg-con-datos grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="fv-card p-4 space-y-3 fv-neg-span2">
+              <div class="flex items-center gap-2">
+                <label for="neg-filtro-gastos" class="text-xs text-slate-400">🔎 Filtrar:</label>
+                <select id="neg-filtro-gastos" onchange="renderNegocio()" class="fv-input-sm">
+                  <option value="Todos">Todos</option>
+                  <option value="Gasto">Gastos</option>
+                  <option value="Inversión">Inversión</option>
+                </select>
+              </div>
+              <div id="neg-lista-gastos" class="divide-y divide-slate-800/80"></div>
+            </div>
+            <div class="fv-card p-4">
+              <h3 class="text-sm font-semibold text-white">Gastos del mes por categoría</h3>
+              <div id="neg-gastos-cat" class="mt-3 space-y-2.5"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="mod-neg-clientes" class="module-view hidden space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Clientes</h2>
+            <p class="text-xs text-slate-400">Lo que te compró cada cliente y lo que aún te debe. Se arma solo con el nombre que escribes en cada venta.</p>
+          </div>
+          <div class="neg-vacio hidden"></div>
+          <div class="neg-con-datos fv-card p-4 space-y-3">
+            <input type="search" id="neg-buscar-cliente" oninput="renderNegocioClientes()" placeholder="Buscar cliente…" class="fv-input" />
+            <div id="neg-clientes" class="divide-y divide-slate-800/80"></div>
           </div>
         </section>
 
@@ -1683,6 +1773,13 @@
           <select id="edit-user-rol" class="fv-input">
             <option value="Usuario">Usuario</option>
             <option value="Superadmin">Superadmin</option>
+          </select>
+        </div>
+        <div>
+          <label class="fv-label" for="edit-user-negocio">Mi negocio</label>
+          <select id="edit-user-negocio" class="fv-input">
+            <option value="no">Desactivado</option>
+            <option value="si">Activado: puede llevar las cuentas de su negocio</option>
           </select>
         </div>
         <div>
@@ -2387,10 +2484,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121804"></script>
+  <script src="assets/js/i18n.js?v=2026121805"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121804"></script>
-  <script src="assets/js/app.js?v=2026121804"></script>
+  <script src="assets/js/config.js?v=2026121805"></script>
+  <script src="assets/js/app.js?v=2026121805"></script>
 </body>
 
 </html>

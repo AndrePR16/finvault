@@ -571,6 +571,8 @@ async function checkSession() {
     if (sessionStorage.getItem('fv-pin-saltar')) sessionStorage.removeItem('fv-pin-saltar');
     else if (getPinConf()) mostrarBloqueoPin();
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
+    negCargado = false; negocioActivo = null; negMovCache = []; // otro usuario pudo entrar antes
+    aplicarEspacio(getEspacio());
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
     document.getElementById('nav-catalogo')?.classList.toggle('hidden', !isSuperadmin);
@@ -589,7 +591,10 @@ async function checkSession() {
       const modPrevio = sessionStorage.getItem('fv-modulo');
       sessionStorage.removeItem('fv-modulo');
       const navPrevio = modPrevio && document.querySelector(`[data-module="${modPrevio}"]`);
-      switchModule(navPrevio && !navPrevio.classList.contains('hidden') ? modPrevio : 'mod-resumen');
+      const inicio = getEspacio() === 'negocio' ? 'mod-negocio' : 'mod-resumen';
+      const previoValido = navPrevio && !navPrevio.classList.contains('hidden') &&
+        modPrevio.startsWith('mod-neg') === (getEspacio() === 'negocio');
+      switchModule(previoValido ? modPrevio : inicio);
       onTxTipoChange();
       startSessionTracking(); // el registro de la sesión no bloquea la carga
       iniciarTiempoReal();    // cambios desde otros dispositivos al instante
@@ -658,7 +663,7 @@ function switchModule(moduleId) {
   if (window.innerWidth < 768) {
     toggleSidebar(false);
   }
-  if (moduleId === 'mod-negocio' && typeof loadNegocio === 'function') loadNegocio();
+  if (moduleId.startsWith('mod-neg')) negAsegurarCarga();
 }
 
 // Menú del usuario (nombre en la cabecera): Cambiar clave y Cerrar sesión
@@ -4111,7 +4116,7 @@ async function loadUsersList() {
       <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 gap-2">
         <div class="min-w-0">
           <p class="text-sm font-medium text-white truncate">${u.primer_nombre} ${u.apellido}</p>
-          <p class="text-[11px] text-slate-400 truncate">${u.email} • <span class="${u.rol === 'Superadmin' ? 'text-amber-400' : 'text-emerald-400'}">${u.rol}</span>${u.debe_cambiar_clave ? ' • <span class="text-sky-400">Clave temporal</span>' : ''}</p>
+          <p class="text-[11px] text-slate-400 truncate">${u.email} • <span class="${u.rol === 'Superadmin' ? 'text-amber-400' : 'text-emerald-400'}">${u.rol}</span>${u.debe_cambiar_clave ? ' • <span class="text-sky-400">Clave temporal</span>' : ''}${u.modulo_negocio ? ' • <span class="text-blue-400">Mi negocio</span>' : ''}</p>
         </div>
         <button type="button" onclick="openEditUserModal('${u.id}')"
           class="px-2.5 py-1 text-xs rounded-lg bg-slate-700 hover:bg-emerald-600/30 text-slate-200 hover:text-emerald-300 shrink-0">
@@ -4297,6 +4302,8 @@ function openEditUserModal(profileId) {
   document.getElementById('edit-user-nombre').value = user.primer_nombre;
   document.getElementById('edit-user-apellido').value = user.apellido;
   document.getElementById('edit-user-rol').value = user.rol;
+  const negSel = document.getElementById('edit-user-negocio');
+  if (negSel) negSel.value = user.modulo_negocio ? 'si' : 'no';
   document.getElementById('edit-user-newpass').value = '';
   openModal('edit-user-modal');
 }
@@ -4310,9 +4317,15 @@ document.getElementById('edit-user-form')?.addEventListener('submit', async (e) 
   const rol = document.getElementById('edit-user-rol').value;
   const newPass = document.getElementById('edit-user-newpass').value.trim();
 
-  const { error } = await sb.from('perfiles').update({ primer_nombre, apellido, rol }).eq('id', profileId);
+  const negocioSel = document.getElementById('edit-user-negocio')?.value;
+  const cambios = { primer_nombre, apellido, rol };
+  const userAntes = usersCache.find(u => u.id === profileId);
+  // Solo se envía si existe la columna (script 20) o si se quiere activar
+  if (negocioSel && ('modulo_negocio' in (userAntes || {}) || negocioSel === 'si')) cambios.modulo_negocio = negocioSel === 'si';
+  const { error } = await sb.from('perfiles').update(cambios).eq('id', profileId);
   if (error) {
-    showNotifyModal('Error al actualizar perfil: ' + error.message, 'Error', 'error');
+    const falta = /modulo_negocio/i.test(error.message || '');
+    showNotifyModal(falta ? 'Falta preparar la base de datos para el permiso Mi negocio (script 20).' : 'Error al actualizar perfil: ' + error.message, 'Error', 'error');
     return;
   }
 
@@ -5694,19 +5707,63 @@ function negPorCobrar() {
   })).filter(v => v.pendiente > 0.004).sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
+// Fila de un movimiento del negocio (listas de ventas y de gastos)
+function negFilaHtml(m, ventas) {
+  const estilo = {
+    'Venta': ['text-emerald-400', '+'], 'Cobro': ['text-blue-400', ''], 'Gasto': ['text-rose-400', '−'], 'Inversión': ['text-amber-400', '−']
+  };
+  const [color, signo] = estilo[m.tipo];
+  const venta = m.venta_id ? ventas[m.venta_id] : null;
+  const titulo = m.tipo === 'Cobro'
+    ? `Cobro · ${escapeHtml(venta?.cliente || venta?.descripcion || venta?.categoria || 'venta')}`
+    : escapeHtml(m.descripcion || m.categoria);
+  const detalle = [formatFechaCorta(m.fecha), m.tipo, m.tipo !== 'Cobro' ? m.categoria : '', m.cliente, m.medio_pago]
+    .filter(Boolean).map(escapeHtml).join(' · ');
+  return `
+    <div class="flex items-center justify-between gap-3 py-2.5">
+      <div class="min-w-0">
+        <p class="text-sm text-white truncate">${titulo}</p>
+        <p class="text-[11px] text-slate-400 truncate">${detalle}</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <span class="text-sm font-semibold ${color} mr-1">${signo}${moneyH(m.monto)}</span>
+        <button type="button" onclick="editarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-white" title="Editar">${fvIcon('edit')}</button>
+        <button type="button" onclick="eliminarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-300" title="Eliminar">${fvIcon('trash')}</button>
+      </div>
+    </div>`;
+}
+
+function negFilaPorCobrar(v) {
+  return `
+    <div class="flex items-center justify-between gap-3 py-2.5">
+      <div class="min-w-0">
+        <p class="text-sm text-white truncate">${escapeHtml(v.cliente || v.descripcion || v.categoria)}</p>
+        <p class="text-[11px] text-slate-400">${formatFechaCorta(v.fecha)} · Venta ${moneyH(v.monto)}${v.cobrado ? ` · Cobrado ${moneyH(v.cobrado)}` : ''}</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-sm font-semibold text-amber-400">${moneyH(v.pendiente)}</span>
+        <button type="button" onclick="openNegCobro('${v.id}')" class="fv-btn-primary">Cobrar</button>
+      </div>
+    </div>`;
+}
+
+function setHtml(id, html) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = html;
+}
+
 function renderNegocio() {
-  const vacio = document.getElementById('neg-vacio');
-  const contenido = document.getElementById('neg-contenido');
-  const acciones = document.getElementById('neg-acciones');
-  if (!vacio || !contenido) return;
-  if (!negTablaLista) {
-    vacio.innerHTML = fvVacio('Falta preparar la base de datos para Mi negocio (script 19).');
-  } else if (!negocioActivo) {
-    vacio.innerHTML = fvVacio('Lleva las cuentas de tu negocio aparte: ventas, cobros pendientes, gastos, inversión y utilidad del mes.', '+ Crear mi negocio', 'openNegocioModal(false)');
-  }
-  vacio.classList.toggle('hidden', !!negocioActivo);
-  contenido.classList.toggle('hidden', !negocioActivo);
-  acciones?.classList.toggle('hidden', !negocioActivo);
+  // Sin negocio (o sin script): todas las pantallas del negocio muestran qué hacer
+  const vacioHtml = !negTablaLista
+    ? fvVacio('Falta preparar la base de datos para Mi negocio (script 19).')
+    : fvVacio('Lleva las cuentas de tu negocio aparte: ventas, cobros pendientes, gastos, inversión y utilidad del mes.', '+ Crear mi negocio', 'openNegocioModal(false)');
+  document.querySelectorAll('.neg-vacio').forEach(el => {
+    el.innerHTML = negocioActivo ? '' : vacioHtml;
+    el.classList.toggle('hidden', !!negocioActivo);
+  });
+  document.querySelectorAll('.neg-con-datos').forEach(el => el.classList.toggle('hidden', !negocioActivo));
+  const selWrap = document.getElementById('neg-selector-wrap');
+  if (selWrap) selWrap.style.display = negocioActivo ? 'flex' : 'none';
   if (!negocioActivo) return;
 
   const sel = document.getElementById('neg-selector');
@@ -5714,6 +5771,7 @@ function renderNegocio() {
     sel.innerHTML = negociosCache.map(n => `<option value="${n.id}">${escapeHtml(n.nombre)}</option>`).join('');
     sel.value = negocioActivo.id;
   }
+  document.querySelectorAll('.neg-titulo').forEach(el => { el.textContent = negocioActivo.nombre; });
 
   const ym = negMesActivo();
   const k = negTotalesMes(ym);
@@ -5731,77 +5789,91 @@ function renderNegocio() {
       <p class="text-base sm:text-lg font-bold mt-0.5 ${clase || 'text-white'}">${valor}</p>
       ${sub ? `<p class="text-[11px] text-slate-400 mt-0.5">${sub}</p>` : ''}
     </div>`;
-  document.getElementById('neg-kpis').innerHTML =
+  setHtml('neg-kpis',
     kpi('Ventas del mes', moneyH(k.Venta), vs(k.Venta, ant.Venta)) +
     kpi('Gastos del mes', moneyH(k.Gasto), k['Inversión'] ? `Inversión: ${moneyH(k['Inversión'])}` : 'Sin inversión este mes') +
     kpi('Utilidad del mes', moneyH(k.utilidad), k.margen != null ? `Margen: ${k.margen.toFixed(0)}%` : 'Ventas − gastos', k.utilidad < 0 ? 'text-rose-400' : 'fv-kpi-dinero') +
     kpi('Por cobrar', moneyH(totalPorCobrar), porCobrar.length ? `${porCobrar.length} venta(s) pendiente(s)` : 'Todo cobrado') +
     kpi('Cobrado en el mes', moneyH(k.Cobro), 'Dinero que entró') +
-    kpi('Flujo de caja del mes', moneyH(k.flujo), 'Cobrado − gastos − inversión', k.flujo < 0 ? 'text-rose-400' : '');
+    kpi('Flujo de caja del mes', moneyH(k.flujo), 'Cobrado − gastos − inversión', k.flujo < 0 ? 'text-rose-400' : ''));
+
+  // Por cobrar (resumen: las 4 más antiguas; pantalla propia: todas)
+  setHtml('neg-por-cobrar-mini', porCobrar.length
+    ? porCobrar.slice(0, 4).map(negFilaPorCobrar).join('')
+    : '<p class="text-xs text-slate-400 py-3 text-center">No tienes ventas por cobrar.</p>');
+  setHtml('neg-por-cobrar-total', porCobrar.length ? `Total por cobrar: ${moneyH(totalPorCobrar)} · ${porCobrar.length} venta(s) pendiente(s)` : '');
+  setHtml('neg-por-cobrar', porCobrar.length
+    ? porCobrar.map(negFilaPorCobrar).join('')
+    : fvVacio('No tienes ventas por cobrar.', '+ Nueva venta', "openNegMovModal('Venta')"));
+
+  // Listas del mes
+  const ventas = Object.fromEntries(negMovCache.filter(m => m.tipo === 'Venta').map(v => [v.id, v]));
+  const delMes = negMovCache.filter(m => m.fecha.startsWith(ym));
+  const fv = document.getElementById('neg-filtro-ventas')?.value || 'Todos';
+  const listaV = delMes.filter(m => (m.tipo === 'Venta' || m.tipo === 'Cobro') && (fv === 'Todos' || m.tipo === fv));
+  setHtml('neg-lista-ventas', listaV.length ? listaV.map(m => negFilaHtml(m, ventas)).join('')
+    : fvVacio('No hay ventas en este mes.', '+ Nueva venta', "openNegMovModal('Venta')"));
+  setHtml('neg-ventas-resumen', `Ventas del mes: ${moneyH(k.Venta)} · Cobrado: ${moneyH(k.Cobro)}`);
+  const fg = document.getElementById('neg-filtro-gastos')?.value || 'Todos';
+  const listaG = delMes.filter(m => (m.tipo === 'Gasto' || m.tipo === 'Inversión') && (fg === 'Todos' || m.tipo === fg));
+  setHtml('neg-lista-gastos', listaG.length ? listaG.map(m => negFilaHtml(m, ventas)).join('')
+    : fvVacio('No hay gastos del negocio en este mes.', '+ Nuevo gasto', "openNegMovModal('Gasto')"));
+  setHtml('neg-gastos-resumen', `Gastos del mes: ${moneyH(k.Gasto)} · Inversión: ${moneyH(k['Inversión'])}`);
 
   // Gastos por categoría
   const porCat = {};
-  negMovCache.filter(m => m.tipo === 'Gasto' && m.fecha.startsWith(ym)).forEach(m => { porCat[m.categoria] = (porCat[m.categoria] || 0) + Number(m.monto); });
+  delMes.filter(m => m.tipo === 'Gasto').forEach(m => { porCat[m.categoria] = (porCat[m.categoria] || 0) + Number(m.monto); });
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
   const maxCat = cats[0]?.[1] || 1;
-  document.getElementById('neg-gastos-cat').innerHTML = cats.length ? cats.map(([c, v]) => `
+  setHtml('neg-gastos-cat', cats.length ? cats.map(([c, v]) => `
     <div>
       <div class="flex justify-between text-xs"><span class="text-slate-300">${escapeHtml(c)}</span><span class="text-white font-semibold">${moneyH(v)}</span></div>
       <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full bg-rose-500" style="width:${(v / maxCat) * 100}%"></div></div>
-    </div>`).join('') : '<p class="text-xs text-slate-400 py-3 text-center">Sin gastos del negocio este mes.</p>';
+    </div>`).join('') : '<p class="text-xs text-slate-400 py-3 text-center">Sin gastos del negocio este mes.</p>');
 
-  // Por cobrar
-  document.getElementById('neg-por-cobrar-total').innerHTML = porCobrar.length ? `Total: ${moneyH(totalPorCobrar)}` : '';
-  document.getElementById('neg-por-cobrar').innerHTML = porCobrar.length ? porCobrar.map(v => `
-    <div class="flex items-center justify-between gap-3 py-2.5">
-      <div class="min-w-0">
-        <p class="text-sm text-white truncate">${escapeHtml(v.cliente || v.descripcion || v.categoria)}</p>
-        <p class="text-[11px] text-slate-400">${formatFechaCorta(v.fecha)} · Venta ${moneyH(v.monto)}${v.cobrado ? ` · Cobrado ${moneyH(v.cobrado)}` : ''}</p>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <span class="text-sm font-semibold text-amber-400">${moneyH(v.pendiente)}</span>
-        <button type="button" onclick="openNegCobro('${v.id}')" class="fv-btn-primary">Cobrar</button>
-      </div>
-    </div>`).join('') : '<p class="text-xs text-slate-400 py-3 text-center">No tienes ventas por cobrar.</p>';
-
-  renderNegocioMovimientos();
-  renderNegocioChart(ym);
+  renderNegocioClientes();
+  if (!document.getElementById('mod-negocio')?.classList.contains('hidden')) renderNegocioChart(ym);
   const dl = document.getElementById('negmov-clientes');
   if (dl) dl.innerHTML = [...new Set(negMovCache.map(m => m.cliente).filter(Boolean))].slice(0, 50)
     .map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
 }
 
-function renderNegocioMovimientos() {
-  const cont = document.getElementById('neg-movimientos');
+// Clientes: se arman con el nombre escrito en cada venta
+function negClientes() {
+  const pend = Object.fromEntries(negPorCobrar().map(v => [v.id, v]));
+  const mapa = {};
+  negMovCache.filter(m => m.tipo === 'Venta' && m.cliente).forEach(v => {
+    const clave = v.cliente.trim().toLowerCase();
+    const c = mapa[clave] || (mapa[clave] = { nombre: v.cliente.trim(), total: 0, ventas: 0, debe: 0, ultima: '', pendientes: [] });
+    c.total += Number(v.monto);
+    c.ventas += 1;
+    if (v.fecha > c.ultima) c.ultima = v.fecha;
+    if (pend[v.id]) { c.debe += pend[v.id].pendiente; c.pendientes.push(pend[v.id]); }
+  });
+  return Object.values(mapa).sort((a, b) => b.debe - a.debe || b.total - a.total);
+}
+
+function renderNegocioClientes() {
+  const cont = document.getElementById('neg-clientes');
   if (!cont) return;
-  const ym = negMesActivo();
-  const filtro = document.getElementById('neg-filtro-tipo')?.value || 'Todos';
-  const ventas = Object.fromEntries(negMovCache.filter(m => m.tipo === 'Venta').map(v => [v.id, v]));
-  const lista = negMovCache.filter(m => m.fecha.startsWith(ym) && (filtro === 'Todos' || m.tipo === filtro));
-  const estilo = {
-    'Venta': ['text-emerald-400', '+'], 'Cobro': ['text-blue-400', ''], 'Gasto': ['text-rose-400', '−'], 'Inversión': ['text-amber-400', '−']
-  };
-  cont.innerHTML = lista.length ? lista.map(m => {
-    const [color, signo] = estilo[m.tipo];
-    const venta = m.venta_id ? ventas[m.venta_id] : null;
-    const titulo = m.tipo === 'Cobro'
-      ? `Cobro · ${escapeHtml(venta?.cliente || venta?.descripcion || venta?.categoria || 'venta')}`
-      : escapeHtml(m.descripcion || m.categoria);
-    const detalle = [formatFechaCorta(m.fecha), m.tipo, m.tipo !== 'Cobro' ? m.categoria : '', m.cliente, m.medio_pago]
-      .filter(Boolean).map(escapeHtml).join(' · ');
+  const q = (document.getElementById('neg-buscar-cliente')?.value || '').trim().toLowerCase();
+  const lista = negClientes().filter(c => !q || c.nombre.toLowerCase().includes(q));
+  cont.innerHTML = lista.length ? lista.map(c => {
+    const pendiente = c.pendientes.sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
     return `
-      <div class="flex items-center justify-between gap-3 py-2.5">
-        <div class="min-w-0">
-          <p class="text-sm text-white truncate">${titulo}</p>
-          <p class="text-[11px] text-slate-400 truncate">${detalle}</p>
-        </div>
-        <div class="flex items-center gap-1 shrink-0">
-          <span class="text-sm font-semibold ${color} mr-1">${signo}${moneyH(m.monto)}</span>
-          <button type="button" onclick="editarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-white" title="Editar">${fvIcon('edit')}</button>
-          <button type="button" onclick="eliminarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-300" title="Eliminar">${fvIcon('trash')}</button>
-        </div>
-      </div>`;
-  }).join('') : fvVacio('No hay movimientos del negocio en este mes.', '+ Registrar venta', "openNegMovModal('Venta')");
+    <div class="flex items-center justify-between gap-3 py-2.5">
+      <div class="min-w-0">
+        <p class="text-sm text-white truncate">${escapeHtml(c.nombre)}</p>
+        <p class="text-[11px] text-slate-400">${c.ventas} venta(s) · Total ${moneyH(c.total)} · Última: ${formatFechaCorta(c.ultima)}</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        ${c.debe > 0
+          ? `<span class="text-sm font-semibold text-amber-400">Debe ${moneyH(c.debe)}</span>
+             <button type="button" onclick="openNegCobro('${pendiente.id}')" class="fv-btn-primary">Cobrar</button>`
+          : '<span class="text-[11px] text-emerald-400">Al día</span>'}
+      </div>
+    </div>`;
+  }).join('') : fvVacio(q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay clientes. Escribe el nombre del cliente al registrar una venta.', q ? '' : '+ Nueva venta', "openNegMovModal('Venta')");
 }
 
 function renderNegocioChart(ym) {
@@ -5951,7 +6023,7 @@ function abrirPorCobrar() {
   const pend = negPorCobrar();
   if (!pend.length) return showToast('No tienes ventas por cobrar.');
   if (pend.length === 1) return openNegCobro(pend[0].id);
-  document.getElementById('neg-por-cobrar-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  switchModule('mod-neg-cobrar');
 }
 
 function editarNegMov(id) {
@@ -6070,7 +6142,48 @@ function exportarNegocio() {
   XLSX.writeFile(wb, `finvault-${nombre}-${ym}.xlsx`);
 }
 
-// Al cambiar el mes con el módulo abierto
+// Al cambiar el mes con el espacio del negocio abierto
 document.getElementById('month-selector')?.addEventListener('change', () => {
-  if (!document.getElementById('mod-negocio')?.classList.contains('hidden')) renderNegocio();
+  if (negCargado) renderNegocio();
 });
+
+// ============================================================================
+// ESPACIOS: Personal / Negocio (solo usuarios con perfiles.modulo_negocio)
+// ============================================================================
+let negCargado = false;
+function espacioClave() { return 'fv-espacio-' + (currentUserProfile?.user_id || ''); }
+function tienePermisoNegocio() {
+  return currentUserProfile?.rol !== 'Superadmin' && currentUserProfile?.modulo_negocio === true;
+}
+function getEspacio() {
+  return tienePermisoNegocio() && localStorage.getItem(espacioClave()) === 'negocio' ? 'negocio' : 'personal';
+}
+
+// Muestra el menú y la barra inferior del espacio elegido
+function aplicarEspacio(espacio) {
+  const negocio = espacio === 'negocio';
+  document.getElementById('fv-espacio')?.classList.toggle('hidden', !tienePermisoNegocio());
+  document.querySelectorAll('#fv-espacio [data-espacio]').forEach(b => {
+    b.classList.toggle('active', b.dataset.espacio === espacio);
+    b.setAttribute('aria-selected', String(b.dataset.espacio === espacio));
+  });
+  document.getElementById('nav-personal')?.classList.toggle('hidden', negocio);
+  document.getElementById('nav-negocio')?.classList.toggle('hidden', !negocio);
+  document.getElementById('fv-bnav-personal')?.classList.toggle('hidden', negocio);
+  document.getElementById('fv-bnav-negocio')?.classList.toggle('hidden', !negocio);
+  document.documentElement.classList.toggle('fv-espacio-negocio', negocio);
+}
+
+function cambiarEspacio(espacio) {
+  if (espacio === 'negocio' && !tienePermisoNegocio()) return;
+  localStorage.setItem(espacioClave(), espacio);
+  aplicarEspacio(espacio);
+  switchModule(espacio === 'negocio' ? 'mod-negocio' : 'mod-resumen');
+}
+
+// Carga el negocio la primera vez que se entra a una pantalla del negocio
+function negAsegurarCarga() {
+  if (negCargado) return renderNegocio();
+  negCargado = true;
+  loadNegocio();
+}
