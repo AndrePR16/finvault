@@ -570,6 +570,7 @@ async function checkSession() {
     if (sessionStorage.getItem('fv-pin-saltar')) sessionStorage.removeItem('fv-pin-saltar');
     else if (getPinConf()) mostrarBloqueoPin();
     const isSuperadmin = currentUserProfile?.rol === 'Superadmin';
+    document.querySelector('.fv-bnav')?.classList.toggle('hidden', isSuperadmin);
 
     document.getElementById('nav-usuarios')?.classList.toggle('hidden', !isSuperadmin);
     document.getElementById('nav-catalogo')?.classList.toggle('hidden', !isSuperadmin);
@@ -577,7 +578,8 @@ async function checkSession() {
     document.getElementById('month-selector')?.classList.toggle('hidden', isSuperadmin);
 
     ['mod-resumen', 'mod-calendario', 'mod-movimientos', 'mod-tarjetas', 'mod-presupuestos', 'mod-metas', 'mod-prestamos', 'mod-recurrentes', 'mod-garantias'].forEach(mod => {
-      document.querySelector(`[data-module="${mod}"]`)?.classList.toggle('hidden', isSuperadmin);
+      // Todos los botones del módulo: menú lateral y barra inferior del celular
+      document.querySelectorAll(`[data-module="${mod}"]`).forEach(el => el.classList.toggle('hidden', isSuperadmin));
     });
 
     if (isSuperadmin) {

@@ -393,3 +393,6 @@ html.light .fv-auth-intro a { color: #1D4ED8; }
 html.light .fv-avisos-estado { color: #334155; }
 html.light .fv-avisos-estado[data-estado="si"] { color: #1D4ED8; }
 html.light .fv-avisos-estado[data-estado="no"] { color: #BE123C; }
+
+/* Barra inferior oculta (Superadmin) */
+.fv-bnav.hidden { display: none !important; }
