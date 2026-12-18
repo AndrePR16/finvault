@@ -393,3 +393,7 @@ html.light .fv-auth-intro a { color: #1D4ED8; }
 html.light .fv-avisos-estado { color: #334155; }
 html.light .fv-avisos-estado[data-estado="si"] { color: #1D4ED8; }
 html.light .fv-avisos-estado[data-estado="no"] { color: #BE123C; }
+
+/* Mi negocio */
+.fv-neg-chart { position: relative; height: 220px; margin-top: 12px; }
+@media (min-width: 1024px) { .fv-neg-span2 { grid-column: span 2 / span 2; } }
