@@ -1383,3 +1383,53 @@ fvAdd([
 fvAddPatterns([
   [/^(\d+) venta\(s\)$/, '$1 sale(s)', '$1 venda(s)']
 ]);
+fvAdd([
+  ['Cuentas del negocio', 'Business accounts', 'Contas do negócio'],
+  ['Cuentas y tarjetas del negocio, en soles o dólares. Al vender, cobrar o gastar también puedes usar una cuenta personal: su saldo se mueve, pero no entra a tus reportes personales.', 'Business accounts and cards, in soles or dollars. When selling, collecting or spending you can also use a personal account: its balance moves, but it does not enter your personal reports.', 'Contas e cartões do negócio, em soles ou dólares. Ao vender, receber ou gastar você também pode usar uma conta pessoal: o saldo dela muda, mas não entra nos seus relatórios pessoais.'],
+  ['Aporte del dueño', 'Owner contribution', 'Aporte do dono'],
+  ['Retiro del dueño', 'Owner withdrawal', 'Retirada do dono'],
+  ['Aportes, retiros y transferencias del mes', 'This month’s contributions, withdrawals and transfers', 'Aportes, retiradas e transferências do mês'],
+  ['Transferir / pagar tarjeta', 'Transfer / pay card', 'Transferir / pagar cartão'],
+  ['Sale de (tu cuenta personal)', 'From (your personal account)', 'Sai de (sua conta pessoal)'],
+  ['Entra a (cuenta del negocio)', 'To (business account)', 'Entra em (conta do negócio)'],
+  ['Sale de (cuenta del negocio)', 'From (business account)', 'Sai de (conta do negócio)'],
+  ['Entra a (tu cuenta personal)', 'To (your personal account)', 'Entra em (sua conta pessoal)'],
+  ['¿A qué cuenta entra el dinero?', 'Which account does the money go into?', 'Em qual conta entra o dinheiro?'],
+  ['¿De qué cuenta sale el dinero?', 'Which account does the money come from?', 'De qual conta sai o dinheiro?'],
+  ['Del negocio', 'Business', 'Do negócio'],
+  ['Personales', 'Personal', 'Pessoais'],
+  ['personal', 'personal', 'pessoal'],
+  ['Dinero de mi bolsillo (sin cuenta)', 'Money from my pocket (no account)', 'Dinheiro do meu bolso (sem conta)'],
+  ['Sin cuenta (efectivo en mano)', 'No account (cash in hand)', 'Sem conta (dinheiro em mãos)'],
+  ['Tu bolsillo', 'Your pocket', 'Seu bolso'],
+  ['Pones dinero tuyo en el negocio. No cuenta como gasto personal ni como venta del negocio.', 'You put your own money into the business. It is not a personal expense nor a business sale.', 'Você coloca seu dinheiro no negócio. Não conta como gasto pessoal nem como venda do negócio.'],
+  ['Te llevas dinero del negocio. En tus finanzas personales se registra como ingreso ("Retiro de mi negocio"); no es un gasto del negocio.', 'You take money out of the business. In your personal finances it is recorded as income ("Withdrawal from my business"); it is not a business expense.', 'Você tira dinheiro do negócio. Nas suas finanças pessoais é registrado como receita ("Retirada do meu negócio"); não é um gasto do negócio.'],
+  ['Mueve dinero entre cuentas o paga una tarjeta de crédito. No es venta ni gasto: el gasto ya se contó el día de la compra.', 'Move money between accounts or pay a credit card. It is neither a sale nor an expense: the expense was counted on the purchase date.', 'Move dinheiro entre contas ou paga um cartão de crédito. Não é venda nem gasto: o gasto já foi contado no dia da compra.'],
+  ['Nueva cuenta del negocio', 'New business account', 'Nova conta do negócio'],
+  ['Dinero del negocio', 'Business money', 'Dinheiro do negócio'],
+  ['En las cuentas del negocio, hoy', 'In the business accounts, today', 'Nas contas do negócio, hoje'],
+  ['Agrega las cuentas del negocio', 'Add the business accounts', 'Adicione as contas do negócio'],
+  ['Deuda en tarjetas', 'Card debt', 'Dívida em cartões'],
+  ['Saldo', 'Balance', 'Saldo'],
+  ['Pagar tarjeta', 'Pay card', 'Pagar cartão'],
+  ['Agrega las cuentas y tarjetas del negocio (banco, efectivo de caja, Yape, tarjeta de crédito), en soles o dólares.', 'Add the business accounts and cards (bank, cash box, Yape, credit card), in soles or dollars.', 'Adicione as contas e cartões do negócio (banco, caixa, Yape, cartão de crédito), em soles ou dólares.'],
+  ['Sin aportes, retiros ni transferencias este mes.', 'No contributions, withdrawals or transfers this month.', 'Sem aportes, retiradas nem transferências este mês.'],
+  ['Primero crea una cuenta del negocio (Cuentas del negocio → + Nueva cuenta).', 'First create a business account (Business accounts → + New account).', 'Primeiro crie uma conta do negócio (Contas do negócio → + Nova conta).'],
+  ['Elige de qué cuenta sale el dinero.', 'Choose the account the money comes from.', 'Escolha de qual conta sai o dinheiro.'],
+  ['Elige a qué cuenta entra el dinero.', 'Choose the account the money goes into.', 'Escolha em qual conta entra o dinheiro.'],
+  ['Falta preparar la base de datos para las cuentas del negocio (script 21).', 'The database is not ready for business accounts yet (script 21).', 'O banco de dados ainda não está pronto para as contas do negócio (script 21).'],
+  ['Aporte registrado.', 'Contribution recorded.', 'Aporte registrado.'],
+  ['Retiro registrado. Ya figura como ingreso en tus finanzas personales.', 'Withdrawal recorded. It now shows as income in your personal finances.', 'Retirada registrada. Já aparece como receita nas suas finanças pessoais.'],
+  ['¿Eliminar este retiro? También se eliminará su ingreso en tus finanzas personales.', 'Delete this withdrawal? Its income in your personal finances will also be deleted.', 'Excluir esta retirada? A receita nas suas finanças pessoais também será excluída.'],
+  ['Retiro de mi negocio', 'Withdrawal from my business', 'Retirada do meu negócio'],
+  ['Para crear cuentas del negocio primero corre el script 21_cuentas_negocio.sql en Supabase.', 'To create business accounts, first run script 21_cuentas_negocio.sql in Supabase.', 'Para criar contas do negócio, primeiro execute o script 21_cuentas_negocio.sql no Supabase.']
+]);
+fvAddPatterns([
+  [/^"(.+)" no tiene saldo suficiente \(saldo: (.+)\)\.$/, '"$1" does not have enough balance (balance: $2).', '"$1" não tem saldo suficiente (saldo: $2).'],
+  [/^"(.+)" no tiene línea disponible suficiente \(disponible: (.+)\)\.$/, '"$1" does not have enough available credit (available: $2).', '"$1" não tem limite disponível suficiente (disponível: $2).'],
+  [/^Editar: (.+)$/, (_, a) => `${FV_LANG === 'en' ? 'Edit' : 'Editar'}: ${tx_(a)}`, (_, a) => `Editar: ${tx_(a)}`],
+  [/^(Aporte del dueño|Retiro del dueño|Transferir \/ pagar tarjeta): (.+)$/, (_, a, b) => `${tx_(a)}: ${b}`, (_, a, b) => `${tx_(a)}: ${b}`],
+  [/^Se registra (.+) = (.+)$/, 'Recorded as $1 = $2', 'Registra-se $1 = $2'],
+  [/^Retiro de (.+)$/, 'Withdrawal from $1', 'Retirada de $1'],
+  [/^El retiro se guardó, pero no el ingreso personal: (.+)$/, 'The withdrawal was saved, but not the personal income: $1', 'A retirada foi salva, mas não a receita pessoal: $1']
+]);

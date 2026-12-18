@@ -11,7 +11,9 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // ============================================================================
 const FV_TC_DEFECTO = 3.75;
 function fvMonedaDisponible() { return cuentasCache.some(c => 'moneda' in c); }
-function cuentaEsUSD(id) { return !!id && cuentasCache.find(c => c.id === id)?.moneda === 'USD'; }
+function cuentaEsUSD(id) { return !!id && fvCuenta(id)?.moneda === 'USD'; }
+// Busca una cuenta personal o del negocio
+function fvCuenta(id) { return id ? (cuentasCache.find(c => c.id === id) || negCuentasCache.find(c => c.id === id)) : null; }
 function fvUltimoTC() {
   const v = parseFloat(localStorage.getItem('fv-tc'));
   return v > 0 ? v : FV_TC_DEFECTO;
@@ -118,7 +120,8 @@ let historialCurrentPage = 1;
 let movCurrentPage = 1;
 let recCurrentPage = 1;
 let deudaCurrentPage = 1;
-let cuentasCache = [];        // cuentas/tarjetas activas y archivadas
+let cuentasCache = [];        // solo cuentas personales (las del negocio van en negCuentasCache)
+let negCuentasCache = [];     // cuentas y tarjetas de los negocios        // cuentas/tarjetas activas y archivadas
 let cuentasEstado = {};       // id -> { saldo, usado, porPagar, ciclo, ... }
 
 const CATALOGO_MOVIMIENTOS = {
@@ -2092,9 +2095,11 @@ function calcCicloTarjeta(cuenta, today) {
 
 async function loadCuentas() {
   const base = 'id, tipo, monto, fecha, clasificacion, categoria, nota, cuenta_id, cuenta_destino_id';
-  let [{ data: cuentas, error }, { data: movs, error: movErr }] = await Promise.all([
+  let [{ data: cuentas, error }, { data: movs, error: movErr }, { data: negMovs, error: negErr }] = await Promise.all([
     sb.from('cuentas').select('*').order('created_at', { ascending: true }),
-    sb.from('transacciones').select(base + ', cuotas, cuota_monto, monto_cuenta, tipo_cambio')
+    sb.from('transacciones').select(base + ', cuotas, cuota_monto, monto_cuenta, tipo_cambio'),
+    sb.from('negocio_movimientos').select('id, tipo, monto, fecha, cuenta_id, cuenta_destino_id, monto_cuenta, tipo_cambio')
+      .or('cuenta_id.not.is.null,cuenta_destino_id.not.is.null')
   ]);
   if (movErr) {
     // Aún no se corrió el script 17 (dólares): se lee sin esas columnas.
@@ -2105,6 +2110,15 @@ async function loadCuentas() {
     ({ data: movs } = await sb.from('transacciones').select(base));
   }
   historialMovs = movs || [];
+  // Movimientos del negocio que tocan una cuenta (del negocio o personal): mueven
+  // su saldo como un movimiento más, pero no entran a los reportes personales.
+  const TIPO_EFECTO = { Cobro: 'Ingreso', Gasto: 'Egreso', 'Inversión': 'Egreso', Retiro: 'Egreso', Aporte: 'Transferencia', Transferencia: 'Transferencia' };
+  const movsNegocio = (negErr ? [] : (negMovs || [])).filter(m => TIPO_EFECTO[m.tipo]).map(m => ({
+    ...m, tipo: TIPO_EFECTO[m.tipo], tipoNegocio: m.tipo,
+    // Retiro: la cuenta personal recibe el dinero con su propio Ingreso (transacciones)
+    cuenta_destino_id: m.tipo === 'Retiro' ? null : m.cuenta_destino_id
+  }));
+  movs = [...(movs || []), ...movsNegocio];
   if (error) {
     // La tabla aún no existe (falta correr el script SQL): la app sigue funcionando sin cuentas.
     cuentasCache = [];
@@ -2204,7 +2218,12 @@ async function loadCuentas() {
       : est.usado;
   });
 
+  // Desde aquí, lo personal solo ve sus cuentas; las del negocio quedan aparte.
+  negCuentasCache = cuentasCache.filter(c => c.negocio_id);
+  cuentasCache = cuentasCache.filter(c => !c.negocio_id);
+
   ['tx-medio-pago', 'pp-medio-pago'].forEach(id => fillCuentaSelect(id, { allowNone: true }));
+  if (typeof negCargado !== 'undefined' && negCargado) renderNegocio();
   renderTarjetasModulo();
   renderProximosPagos();
   renderMetas();
@@ -2509,7 +2528,9 @@ function onCuentaTipoChange() {
   const selV = document.getElementById('cuenta-vinculada');
   if (wrapV && selV) {
     const previo = selV.value;
-    const opciones = cuentasCache.filter(c => c.activa && c.id !== editId && (c.tipo === 'Débito' || c.tipo === 'Efectivo') && !c.cuenta_vinculada_id);
+    const delNegocio = !!document.getElementById('cuenta-negocio-id')?.value;
+    const opciones = [...cuentasCache, ...(delNegocio ? negCuentasCache : [])]
+      .filter(c => c.activa && c.id !== editId && (c.tipo === 'Débito' || c.tipo === 'Efectivo') && !c.cuenta_vinculada_id);
     selV.innerHTML = '<option value="">— Tiene su propio saldo —</option>' +
       opciones.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nombre)}</option>`).join('');
     if (previo && opciones.some(c => c.id === previo)) selV.value = previo;
@@ -2532,11 +2553,17 @@ function onCuentaVinculoChange() {
   document.getElementById('cuenta-saldo-wrap')?.classList.toggle('hidden', vinculada);
 }
 
-function openCuentaModal(editId = '') {
+function openCuentaModal(editId = '', paraNegocio = false) {
   document.getElementById('cuenta-form').reset();
   document.getElementById('cuenta-edit-id').value = editId;
-  const c = editId ? cuentasCache.find(x => x.id === editId) : null;
-  document.getElementById('cuenta-modal-title').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
+  const c = editId ? fvCuenta(editId) : null;
+  // Cuenta del negocio: se guarda con negocio_id y no ofrece Ahorro ni Pozo
+  const negocioId = c ? (c.negocio_id || '') : (paraNegocio && negocioActivo ? negocioActivo.id : '');
+  document.getElementById('cuenta-negocio-id').value = negocioId;
+  [...document.getElementById('cuenta-tipo').options].forEach(o => {
+    o.hidden = o.disabled = !!negocioId && (o.value === 'Ahorro' || o.value === 'Pozo');
+  });
+  document.getElementById('cuenta-modal-title').textContent = c ? 'Editar cuenta' : (negocioId ? 'Nueva cuenta del negocio' : 'Nueva cuenta');
   document.getElementById('cuenta-archivar-btn').classList.toggle('hidden', !c);
   if (c) {
     document.getElementById('cuenta-tipo').value = c.tipo;
@@ -2583,7 +2610,9 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
   if (moneda === 'USD' || fvMonedaDisponible()) payload.moneda = moneda;
   // Vínculo de billetera: solo se envía si se usa (así funciona aunque falte el script 07).
   const vinculo = tipo === 'Billetera' ? (document.getElementById('cuenta-vinculada').value || null) : null;
-  const tenia = editId ? cuentasCache.find(x => x.id === editId)?.cuenta_vinculada_id : null;
+  const tenia = editId ? fvCuenta(editId)?.cuenta_vinculada_id : null;
+  const negocioId = document.getElementById('cuenta-negocio-id').value;
+  if (negocioId && !editId) payload.negocio_id = negocioId;
   if (vinculo || tenia) payload.cuenta_vinculada_id = vinculo;
   // Tarjeta de crédito: parte del monto usado que ya está en el estado de cuenta (por pagar).
   if (esCredito) {
@@ -2605,6 +2634,10 @@ document.getElementById('cuenta-form')?.addEventListener('submit', async (e) => 
     }
     if (/moneda/.test(error.message)) {
       showNotifyModal('Para usar cuentas en dólares primero corre el script 17_cuentas_en_dolares.sql en Supabase.', 'Falta un paso', 'error');
+      return;
+    }
+    if (/negocio_id/.test(error.message)) {
+      showNotifyModal('Para crear cuentas del negocio primero corre el script 21_cuentas_negocio.sql en Supabase.', 'Falta un paso', 'error');
       return;
     }
     showNotifyModal('Error al guardar la cuenta: ' + error.message, 'Error', 'error');
@@ -2636,7 +2669,7 @@ function archivarCuenta() {
 
 // --- Ajustar saldo (cuando el banco no cuadra) ---
 function openAjusteModal(id) {
-  const c = cuentasCache.find(x => x.id === id);
+  const c = fvCuenta(id);
   if (!c) return;
   const est = cuentasEstado[id];
   const esCredito = c.tipo === 'Crédito';
@@ -2653,7 +2686,7 @@ function openAjusteModal(id) {
 document.getElementById('ajuste-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = document.getElementById('ajuste-cuenta-id').value;
-  const c = cuentasCache.find(x => x.id === id);
+  const c = fvCuenta(id);
   if (!c) return;
   const objetivo = Number(document.getElementById('ajuste-valor').value) || 0;
   const diferencia = objetivo - cuentasEstado[id].saldo;
@@ -2920,7 +2953,7 @@ function cancelarMeta() {
 
 // --- Eliminar cuenta o tarjeta desde su ícono 🗑️ ---
 function eliminarCuenta(id) {
-  const c = cuentasCache.find(x => x.id === id);
+  const c = fvCuenta(id);
   if (!c) return;
   const est = cuentasEstado[id] || {};
   const n = est.movs || 0;
@@ -5692,7 +5725,7 @@ function negMesAnterior(ym) {
 
 // Suma por tipo de los movimientos de un mes
 function negTotalesMes(ym) {
-  const r = { Venta: 0, Cobro: 0, Gasto: 0, 'Inversión': 0 };
+  const r = { Venta: 0, Cobro: 0, Gasto: 0, 'Inversión': 0, Aporte: 0, Retiro: 0, Transferencia: 0 };
   negMovCache.forEach(m => { if ((m.fecha || '').startsWith(ym)) r[m.tipo] += Number(m.monto) || 0; });
   r.utilidad = r.Venta - r.Gasto;
   r.flujo = r.Cobro - r.Gasto - r['Inversión'];
@@ -5719,7 +5752,9 @@ function negFilaHtml(m, ventas) {
   const titulo = m.tipo === 'Cobro'
     ? `Cobro · ${escapeHtml(venta?.cliente || venta?.descripcion || venta?.categoria || 'venta')}`
     : escapeHtml(m.descripcion || m.categoria);
-  const detalle = [formatFechaCorta(m.fecha), m.tipo, m.tipo !== 'Cobro' ? m.categoria : '', m.cliente, m.medio_pago]
+  const cuenta = fvCuenta(m.cuenta_id);
+  const detalle = [formatFechaCorta(m.fecha), m.tipo, m.tipo !== 'Cobro' ? m.categoria : '', m.cliente,
+    cuenta ? `${cuenta.nombre}${cuenta.negocio_id ? '' : ` (${t('personal')})`}` : m.medio_pago]
     .filter(Boolean).map(escapeHtml).join(' · ');
   return `
     <div class="flex items-center justify-between gap-3 py-2.5">
@@ -5796,8 +5831,13 @@ function renderNegocio() {
     kpi('Gastos del mes', moneyH(k.Gasto), k['Inversión'] ? `Inversión: ${moneyH(k['Inversión'])}` : 'Sin inversión este mes') +
     kpi('Utilidad del mes', moneyH(k.utilidad), k.margen != null ? `Margen: ${k.margen.toFixed(0)}%` : 'Ventas − gastos', k.utilidad < 0 ? 'text-rose-400' : 'fv-kpi-dinero') +
     kpi('Por cobrar', moneyH(totalPorCobrar), porCobrar.length ? `${porCobrar.length} venta(s) pendiente(s)` : 'Todo cobrado') +
-    kpi('Cobrado en el mes', moneyH(k.Cobro), 'Dinero que entró') +
-    kpi('Flujo de caja del mes', moneyH(k.flujo), 'Cobrado − gastos − inversión', k.flujo < 0 ? 'text-rose-400' : ''));
+    (() => {
+      const { dinero, deudaTarjetas } = negDineroDelNegocio();
+      return negCuentasDelNegocio().length
+        ? kpi('Dinero del negocio', moneyH(dinero), deudaTarjetas ? `Deuda en tarjetas: ${moneyH(deudaTarjetas)}` : 'En las cuentas del negocio, hoy', 'fv-kpi-dinero')
+        : kpi('Dinero del negocio', '—', `<button type="button" onclick="switchModule('mod-neg-cuentas')" class="text-blue-400">Agrega las cuentas del negocio</button>`);
+    })() +
+    kpi('Flujo de caja del mes', moneyH(k.flujo), `Cobrado ${moneyH(k.Cobro)} − gastos − inversión`, k.flujo < 0 ? 'text-rose-400' : ''));
 
   // Por cobrar (resumen: las 4 más antiguas; pantalla propia: todas)
   setHtml('neg-por-cobrar-mini', porCobrar.length
@@ -5834,6 +5874,7 @@ function renderNegocio() {
     </div>`).join('') : '<p class="text-xs text-slate-400 py-3 text-center">Sin gastos del negocio este mes.</p>');
 
   renderNegocioClientes();
+  renderNegCuentas();
   if (!document.getElementById('mod-negocio')?.classList.contains('hidden')) renderNegocioChart(ym);
   const dl = document.getElementById('negmov-clientes');
   if (dl) dl.innerHTML = [...new Set(negMovCache.map(m => m.cliente).filter(Boolean))].slice(0, 50)
@@ -5970,6 +6011,18 @@ function negLlenarCategorias(tipo, actual = '') {
 function negCobroChange() {
   const v = document.getElementById('negmov-pagado').value;
   document.getElementById('negmov-cobrado-wrap').classList.toggle('hidden', v !== 'parte');
+  negMostrarCuenta();
+}
+
+// La cuenta se pide cuando hay dinero que entra o sale
+function negMostrarCuenta() {
+  const tipo = document.getElementById('negmov-tipo').value;
+  const editando = !!document.getElementById('negmov-edit-id').value;
+  const ventaSinCobro = tipo === 'Venta' && (editando || document.getElementById('negmov-pagado').value === 'nada');
+  document.getElementById('negmov-cuenta-wrap').classList.toggle('hidden', ventaSinCobro);
+  document.getElementById('negmov-cuenta-label').textContent =
+    tipo === 'Venta' || tipo === 'Cobro' ? '¿A qué cuenta entra el dinero?' : '¿De qué cuenta sale el dinero?';
+  negActualizarUSD('negmov');
 }
 
 function negMovError(msg) {
@@ -5999,6 +6052,13 @@ function openNegMovModal(tipo, mov = null) {
   document.getElementById('negmov-venta-info').classList.add('hidden');
   if (tipo !== 'Cobro') negLlenarCategorias(tipo, mov?.categoria);
   if (tipo === 'Cobro') negInfoVenta(mov?.venta_id, mov?.id);
+  // Cuenta: la elegida antes, o la primera del negocio
+  const ultima = localStorage.getItem(`fv-neg-cuenta-${tipo === 'Cobro' || tipo === 'Venta' ? 'entra' : 'sale'}`);
+  const porDefecto = mov ? (mov.cuenta_id || '') : (fvCuenta(ultima)?.activa ? ultima : (negCuentasDelNegocio().find(c => c.tipo !== 'Crédito')?.id || ''));
+  negLlenarCuentas('negmov-cuenta', { ninguna: '— Sin cuenta —', valor: porDefecto });
+  document.getElementById('negmov-tc').value = mov?.tipo_cambio || '';
+  negMostrarCuenta();
+  if (mov?.monto_cuenta) document.getElementById('negmov-usd').value = mov.monto_cuenta;
   openModal('negmov-modal');
 }
 
@@ -6030,7 +6090,9 @@ function abrirPorCobrar() {
 
 function editarNegMov(id) {
   const m = negMovCache.find(x => x.id === id);
-  if (m) openNegMovModal(m.tipo, m);
+  if (!m) return;
+  if (NEG_TIPOS_TR.includes(m.tipo)) return openNegTrModal(m.tipo, { mov: m });
+  openNegMovModal(m.tipo, m);
 }
 
 document.getElementById('negmov-form')?.addEventListener('submit', async (e) => {
@@ -6052,6 +6114,17 @@ document.getElementById('negmov-form')?.addEventListener('submit', async (e) => 
     medio_pago: document.getElementById('negmov-medio').value,
     venta_id: tipo === 'Cobro' ? ventaId : null
   };
+  // Cuenta (del negocio o personal) por donde entra o sale el dinero
+  const cuentaSel = document.getElementById('negmov-cuenta-wrap').classList.contains('hidden') ? '' : document.getElementById('negmov-cuenta').value;
+  const anterior = id ? negMovCache.find(m => m.id === id) : null;
+  if (tipo !== 'Venta' && (cuentaSel || anterior?.cuenta_id)) {
+    Object.assign(payload, { cuenta_id: cuentaSel || null, ...negMonedaPayload('negmov', monto) });
+  }
+  if ((tipo === 'Gasto' || tipo === 'Inversión') && cuentaSel) {
+    const err = negValidarSaldo(cuentaSel, monto, payload.monto_cuenta, anterior);
+    if (err) return negMovError(err);
+  }
+  if (cuentaSel) localStorage.setItem(`fv-neg-cuenta-${tipo === 'Cobro' || tipo === 'Venta' ? 'entra' : 'sale'}`, cuentaSel);
   if (tipo === 'Cobro') {
     const pendiente = Number(document.getElementById('negmov-venta-info').dataset.pendiente || 0);
     if (monto > pendiente + 0.004) return negMovError(`El cobro no puede ser mayor a lo que falta cobrar (${money(pendiente)}).`);
@@ -6073,13 +6146,18 @@ document.getElementById('negmov-form')?.addEventListener('submit', async (e) => 
   const { data, error } = id
     ? await sb.from('negocio_movimientos').update(payload).eq('id', id).select()
     : await sb.from('negocio_movimientos').insert([payload]).select();
-  if (error) return negMovError('No se pudo guardar: ' + error.message);
+  if (error) {
+    const falta = /cuenta_id|monto_cuenta|tipo_cambio/i.test(error.message || '');
+    return negMovError(falta ? 'Falta preparar la base de datos para las cuentas del negocio (script 21).' : 'No se pudo guardar: ' + error.message);
+  }
 
   if (cobradoAhora > 0 && data?.[0]) {
-    const { error: e2 } = await sb.from('negocio_movimientos').insert([{
+    const cobro = {
       negocio_id: negocioActivo.id, tipo: 'Cobro', fecha: payload.fecha, monto: cobradoAhora,
       categoria: 'Cobro de venta', medio_pago: payload.medio_pago, venta_id: data[0].id
-    }]);
+    };
+    if (cuentaSel) Object.assign(cobro, { cuenta_id: cuentaSel, ...negMonedaPayload('negmov', cobradoAhora) });
+    const { error: e2 } = await sb.from('negocio_movimientos').insert([cobro]);
     if (e2) showNotifyModal('La venta se guardó, pero no el cobro: ' + e2.message, 'Error', 'error');
   }
   closeModal('negmov-modal');
@@ -6088,6 +6166,7 @@ document.getElementById('negmov-form')?.addEventListener('submit', async (e) => 
     : tipo === 'Venta' ? (pendiente > 0 ? `Venta registrada. Queda por cobrar ${money(pendiente)}.` : 'Venta registrada.')
     : tipo === 'Cobro' ? 'Cobro registrado.' : 'Movimiento registrado.');
   await loadNegocioMovimientos();
+  loadCuentas(); // saldos de las cuentas
 });
 
 function eliminarNegMov(id) {
@@ -6097,17 +6176,24 @@ function eliminarNegMov(id) {
   const msg = cobros.length
     ? `¿Eliminar esta venta? También se eliminarán sus ${cobros.length} cobro(s).`
     : '¿Eliminar este movimiento del negocio?';
-  showConfirmModal(msg, async () => {
+  showConfirmModal(m.tipo === 'Retiro' ? '¿Eliminar este retiro? También se eliminará su ingreso en tus finanzas personales.' : msg, async () => {
     const copias = [m, ...cobros].map(({ ...x }) => x);
+    // Retiro: su ingreso personal se borra junto con él; se guarda para Deshacer
+    const { data: ingresos } = m.tipo === 'Retiro'
+      ? await sb.from('transacciones').select('*').eq('negocio_mov_id', id) : { data: [] };
     const { error } = await sb.from('negocio_movimientos').delete().eq('id', id);
     if (error) return showNotifyModal('No se pudo eliminar: ' + error.message, 'Error', 'error');
     await loadNegocioMovimientos();
+    loadCuentas();
+    if (ingresos?.length) loadMonthTransactions();
     showToast('Movimiento eliminado.', {
       texto: 'Deshacer',
       fn: async () => {
         const { error: e2 } = await sb.from('negocio_movimientos').insert(copias);
         if (e2) return showNotifyModal('No se pudo restaurar: ' + e2.message, 'Error', 'error');
+        if (ingresos?.length) { await sb.from('transacciones').insert(ingresos); loadMonthTransactions(); }
         await loadNegocioMovimientos();
+        loadCuentas();
       }
     });
   });
@@ -6189,3 +6275,290 @@ function negAsegurarCarga() {
   negCargado = true;
   loadNegocio();
 }
+
+// ============================================================================
+// MI NEGOCIO: CUENTAS (del negocio o personales), Aporte / Retiro del dueño,
+// transferencias y pago de tarjetas. El saldo lo calcula loadCuentas() junto con
+// las cuentas personales; aquí solo se muestran y se eligen.
+// ============================================================================
+const NEG_TIPOS_TR = ['Aporte', 'Retiro', 'Transferencia'];
+const NEG_TR_TEXTOS = {
+  'Aporte': { titulo: 'Aporte del dueño', ayuda: 'Pones dinero tuyo en el negocio. No cuenta como gasto personal ni como venta del negocio.', origen: 'Sale de (tu cuenta personal)', destino: 'Entra a (cuenta del negocio)' },
+  'Retiro': { titulo: 'Retiro del dueño', ayuda: 'Te llevas dinero del negocio. En tus finanzas personales se registra como ingreso ("Retiro de mi negocio"); no es un gasto del negocio.', origen: 'Sale de (cuenta del negocio)', destino: 'Entra a (tu cuenta personal)' },
+  'Transferencia': { titulo: 'Transferir / pagar tarjeta', ayuda: 'Mueve dinero entre cuentas o paga una tarjeta de crédito. No es venta ni gasto: el gasto ya se contó el día de la compra.', origen: 'Sale de', destino: 'Entra a' }
+};
+
+function negCuentasDelNegocio() {
+  return negocioActivo ? negCuentasCache.filter(c => c.negocio_id === negocioActivo.id && c.activa) : [];
+}
+function negCuentasPersonales() {
+  return cuentasCache.filter(c => c.activa && c.tipo !== 'Pozo');
+}
+function negEtiquetaCuenta(c) {
+  return `${c.nombre}${c.moneda === 'USD' ? ' · US$' : ''}`;
+}
+
+// Llena un <select> de cuentas: grupos "Del negocio" y "Personales"
+function negLlenarCuentas(selId, { negocio = true, personales = true, ninguna = '', valor = '' } = {}) {
+  const sel = document.getElementById(selId);
+  if (!sel) return;
+  const opt = c => `<option value="${escapeHtml(c.id)}">${escapeHtml(negEtiquetaCuenta(c))}</option>`;
+  const delNeg = negocio ? negCuentasDelNegocio() : [];
+  const pers = personales ? negCuentasPersonales() : [];
+  sel.innerHTML =
+    (ninguna !== null && ninguna !== undefined && ninguna !== false ? `<option value="">${escapeHtml(ninguna || '— Sin cuenta —')}</option>` : '') +
+    (delNeg.length ? `<optgroup label="${escapeHtml(t('Del negocio'))}">${delNeg.map(opt).join('')}</optgroup>` : '') +
+    (pers.length ? `<optgroup label="${escapeHtml(t('Personales'))}">${pers.map(opt).join('')}</optgroup>` : '');
+  if (valor && [...sel.options].some(o => o.value === valor)) sel.value = valor;
+}
+
+// --- Dólares en los formularios del negocio ---
+function negCuentasDelForm(prefijo) {
+  if (prefijo === 'negmov') return [document.getElementById('negmov-cuenta')?.value];
+  return [document.getElementById('negtr-origen')?.value, document.getElementById('negtr-destino')?.value];
+}
+function negMontoSolesForm(prefijo) {
+  if (prefijo === 'negmov' && document.getElementById('negmov-tipo').value === 'Venta' && !document.getElementById('negmov-edit-id').value) {
+    const pagado = document.getElementById('negmov-pagado').value;
+    if (pagado === 'parte') return Number(document.getElementById('negmov-cobrado').value) || 0;
+    if (pagado === 'nada') return 0;
+  }
+  return Number(document.getElementById(prefijo + '-monto').value) || 0;
+}
+function negActualizarUSD(prefijo) {
+  const box = document.getElementById(prefijo + '-usd-box');
+  if (!box) return;
+  const usd = negCuentasDelForm(prefijo).some(id => cuentaEsUSD(id));
+  const visible = usd && !document.getElementById(prefijo + '-cuenta-wrap')?.classList.contains('hidden');
+  box.classList.toggle('hidden', prefijo === 'negmov' ? !visible : !usd);
+  const tc = document.getElementById(prefijo + '-tc');
+  if (usd && !(Number(tc.value) > 0)) tc.value = fvUltimoTC();
+  if (usd) negUsdDesdeSoles(prefijo);
+}
+function negUsdDesdeSoles(prefijo) {
+  const tc = Number(document.getElementById(prefijo + '-tc')?.value) || 0;
+  const soles = negMontoSolesForm(prefijo);
+  const usd = document.getElementById(prefijo + '-usd');
+  if (usd && tc > 0) usd.value = soles ? fvRedondear(soles / tc).toFixed(2) : '';
+  const nota = document.getElementById('negmov-usd-nota');
+  if (nota && prefijo === 'negmov') nota.textContent = soles && tc ? `Se registra ${money(soles)} = ${moneyUSD(soles / tc)}` : '';
+}
+function negTcDesdeUsd(prefijo) {
+  const usd = Number(document.getElementById(prefijo + '-usd')?.value) || 0;
+  const soles = negMontoSolesForm(prefijo);
+  if (usd > 0 && soles > 0) document.getElementById(prefijo + '-tc').value = (soles / usd).toFixed(4);
+}
+// { tipo_cambio, monto_cuenta } para el monto en soles dado
+function negMonedaPayload(prefijo, soles) {
+  if (!negCuentasDelForm(prefijo).some(id => cuentaEsUSD(id)) || !(soles > 0)) return { tipo_cambio: null, monto_cuenta: null };
+  const tc = Number(document.getElementById(prefijo + '-tc').value) || fvUltimoTC();
+  fvGuardarTC(tc);
+  const usdEscrito = Number(document.getElementById(prefijo + '-usd').value) || 0;
+  return { tipo_cambio: tc, monto_cuenta: usdEscrito > 0 ? fvRedondear(usdEscrito) : fvRedondear(soles / tc) };
+}
+
+// ¿Alcanza el saldo? (devuelve el mensaje de error o '')
+function negValidarSaldo(cuentaId, soles, montoCuentaUSD, movEditado = null) {
+  const c = fvCuenta(cuentaId);
+  if (!c) return '';
+  const est = cuentasEstado[c.id];
+  if (!est) return '';
+  let monto = c.moneda === 'USD' ? (montoCuentaUSD || fvRedondear(soles / fvUltimoTC())) : soles;
+  // Al editar, el movimiento anterior ya está descontado del saldo
+  if (movEditado && movEditado.cuenta_id === cuentaId) {
+    const previo = c.moneda === 'USD' ? montoEnCuenta(movEditado, c) : Number(movEditado.monto) || 0;
+    monto -= previo;
+  }
+  if (monto <= 0.004) return '';
+  if (c.tipo === 'Crédito') {
+    if (est.disponible != null && monto > est.disponible + 0.004) return `"${c.nombre}" no tiene línea disponible suficiente (disponible: ${moneyC(est.disponible, c)}).`;
+    return '';
+  }
+  if (monto > est.saldo + 0.004) return `"${c.nombre}" no tiene saldo suficiente (saldo: ${moneyC(est.saldo, c)}).`;
+  return '';
+}
+
+// Total en las cuentas del negocio (sin tarjetas de crédito ni billeteras vinculadas)
+function negDineroDelNegocio() {
+  let dinero = 0, deudaTarjetas = 0;
+  negCuentasDelNegocio().forEach(c => {
+    const est = cuentasEstado[c.id];
+    if (!est) return;
+    if (c.tipo === 'Crédito') deudaTarjetas += fvASoles(est.usado || 0, c);
+    else if (!est.vinculadaA) dinero += fvASoles(est.saldo, c);
+  });
+  return { dinero, deudaTarjetas };
+}
+
+function renderNegCuentas() {
+  const cont = document.getElementById('neg-cuentas-list');
+  if (!cont || !negocioActivo) return;
+  const lista = negCuentasDelNegocio();
+  const { dinero, deudaTarjetas } = negDineroDelNegocio();
+  setHtml('neg-cuentas-resumen', lista.length
+    ? `Dinero del negocio: ${moneyH(dinero)}${deudaTarjetas ? ` · Deuda en tarjetas: ${moneyH(deudaTarjetas)}` : ''}` : '');
+  cont.innerHTML = lista.length ? lista.map(c => {
+    const est = cuentasEstado[c.id] || { saldo: 0 };
+    const credito = c.tipo === 'Crédito';
+    const vinc = est.vinculadaA ? fvCuenta(est.vinculadaA) : null;
+    const detalle = [t(c.tipo), c.banco, c.moneda === 'USD' ? 'US$' : '', vinc ? `Usa el saldo de ${vinc.nombre}` : ''].filter(Boolean).map(escapeHtml).join(' · ');
+    const cuerpo = credito
+      ? `<p class="text-[11px] text-slate-400">Usado</p>
+         <p class="text-lg font-bold text-white">${moneyHC(est.usado || 0, c)}</p>
+         ${est.disponible != null ? `<p class="text-[11px] text-slate-400">Disponible: ${moneyHC(est.disponible, c)}</p>` : ''}`
+      : `<p class="text-[11px] text-slate-400">Saldo</p>
+         <p class="text-lg font-bold ${est.saldo < 0 ? 'text-rose-400' : 'text-white'}">${moneyHC(est.saldo, c)}</p>`;
+    return `
+      <div class="fv-card p-4 space-y-2" style="border-left: 3px solid ${escapeHtml(c.color || '#3B82F6')}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-white truncate">${escapeHtml(c.nombre)}</p>
+            <p class="text-[11px] text-slate-400 truncate">${detalle}</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="openCuentaModal('${c.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-white" title="Editar">${fvIcon('edit')}</button>
+            <button type="button" onclick="eliminarCuenta('${c.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-300" title="Eliminar">${fvIcon('trash')}</button>
+          </div>
+        </div>
+        ${cuerpo}
+        <div class="flex flex-wrap gap-2 pt-1">
+          ${credito && (est.usado || 0) > 0 ? `<button type="button" onclick="openNegTrModal('Transferencia', { destino: '${c.id}', usd: ${Number(est.usado) || 0} })" class="fv-btn-primary">Pagar tarjeta</button>` : ''}
+          ${!vinc ? `<button type="button" onclick="openAjusteModal('${c.id}')" class="fv-btn-secondary">Ajustar saldo</button>` : ''}
+        </div>
+      </div>`;
+  }).join('') : fvVacio('Agrega las cuentas y tarjetas del negocio (banco, efectivo de caja, Yape, tarjeta de crédito), en soles o dólares.', '+ Nueva cuenta', "openCuentaModal('', true)", 'md:col-span-2');
+
+  const ym = negMesActivo();
+  const tr = negMovCache.filter(m => NEG_TIPOS_TR.includes(m.tipo) && m.fecha.startsWith(ym));
+  setHtml('neg-lista-tr', tr.length ? tr.map(negFilaTrHtml).join('')
+    : '<p class="text-xs text-slate-400 py-3 text-center">Sin aportes, retiros ni transferencias este mes.</p>');
+}
+
+function negNombreCuenta(id, sinCuenta = 'Sin cuenta') {
+  const c = fvCuenta(id);
+  return c ? c.nombre : t(sinCuenta);
+}
+
+function negFilaTrHtml(m) {
+  const color = m.tipo === 'Aporte' ? 'text-emerald-400' : m.tipo === 'Retiro' ? 'text-amber-400' : 'text-blue-400';
+  const titulo = `${t(NEG_TR_TEXTOS[m.tipo].titulo)}: ${negNombreCuenta(m.cuenta_id, 'Tu bolsillo')} → ${negNombreCuenta(m.cuenta_destino_id, 'Sin cuenta')}`;
+  const detalle = [formatFechaCorta(m.fecha), m.descripcion].filter(Boolean).map(escapeHtml).join(' · ');
+  return `
+    <div class="flex items-center justify-between gap-3 py-2.5">
+      <div class="min-w-0">
+        <p class="text-sm text-white truncate">${escapeHtml(titulo)}</p>
+        <p class="text-[11px] text-slate-400 truncate">${detalle}</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <span class="text-sm font-semibold ${color} mr-1">${moneyH(m.monto)}</span>
+        <button type="button" onclick="editarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-white" title="Editar">${fvIcon('edit')}</button>
+        <button type="button" onclick="eliminarNegMov('${m.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-300" title="Eliminar">${fvIcon('trash')}</button>
+      </div>
+    </div>`;
+}
+
+// --- Aporte / Retiro / Transferencia ---
+function negTrError(msg) {
+  const el = document.getElementById('negtr-error');
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+function openNegTrModal(tipo, opciones = {}) {
+  if (!negocioActivo) return openNegocioModal(false);
+  const mov = opciones.mov || null;
+  const tx = NEG_TR_TEXTOS[tipo];
+  document.getElementById('negtr-form').reset();
+  negTrError('');
+  document.getElementById('negtr-edit-id').value = mov?.id || '';
+  document.getElementById('negtr-tipo').value = tipo;
+  document.getElementById('negtr-modal-title').textContent = mov ? `Editar: ${t(tx.titulo)}` : tx.titulo;
+  document.getElementById('negtr-ayuda').textContent = tx.ayuda;
+  document.getElementById('negtr-origen-label').textContent = tx.origen;
+  document.getElementById('negtr-destino-label').textContent = tx.destino;
+  document.getElementById('negtr-fecha').value = mov?.fecha || getLocalTodayISO();
+  document.getElementById('negtr-nota').value = mov?.descripcion || '';
+  if (tipo === 'Aporte') {
+    negLlenarCuentas('negtr-origen', { negocio: false, ninguna: 'Dinero de mi bolsillo (sin cuenta)', valor: mov?.cuenta_id });
+    negLlenarCuentas('negtr-destino', { personales: false, ninguna: null, valor: mov?.cuenta_destino_id });
+  } else if (tipo === 'Retiro') {
+    negLlenarCuentas('negtr-origen', { personales: false, ninguna: null, valor: mov?.cuenta_id });
+    negLlenarCuentas('negtr-destino', { negocio: false, ninguna: 'Sin cuenta (efectivo en mano)', valor: mov?.cuenta_destino_id });
+  } else {
+    negLlenarCuentas('negtr-origen', { ninguna: null, valor: mov?.cuenta_id });
+    negLlenarCuentas('negtr-destino', { personales: false, ninguna: null, valor: mov?.cuenta_destino_id || opciones.destino });
+  }
+  document.getElementById('negtr-tc').value = mov?.tipo_cambio || '';
+  document.getElementById('negtr-monto').value = mov?.monto ?? '';
+  if (!mov && opciones.usd) {
+    // Pagar tarjeta: se propone el monto usado (en soles si la tarjeta es en dólares)
+    const c = fvCuenta(opciones.destino);
+    document.getElementById('negtr-monto').value = fvRedondear(fvASoles(opciones.usd, c)).toFixed(2);
+  }
+  negActualizarUSD('negtr');
+  if (mov?.monto_cuenta) document.getElementById('negtr-usd').value = mov.monto_cuenta;
+  if (!mov && opciones.usd && cuentaEsUSD(opciones.destino)) {
+    document.getElementById('negtr-usd').value = Number(opciones.usd).toFixed(2);
+    negTcDesdeUsd('negtr');
+  }
+  if (!negCuentasDelNegocio().length && tipo !== 'Retiro') {
+    negTrError('Primero crea una cuenta del negocio (Cuentas del negocio → + Nueva cuenta).');
+  }
+  openModal('negtr-modal');
+}
+
+document.getElementById('negtr-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  negTrError('');
+  const id = document.getElementById('negtr-edit-id').value;
+  const tipo = document.getElementById('negtr-tipo').value;
+  const monto = fvRedondear(document.getElementById('negtr-monto').value);
+  const origen = document.getElementById('negtr-origen').value || null;
+  const destino = document.getElementById('negtr-destino').value || null;
+  const fecha = document.getElementById('negtr-fecha').value;
+  const nota = document.getElementById('negtr-nota').value.trim();
+  if (!(monto > 0)) return negTrError('Escribe un monto mayor a 0.');
+  if (tipo !== 'Aporte' && !origen) return negTrError('Elige de qué cuenta sale el dinero.');
+  if (tipo !== 'Retiro' && !destino) return negTrError('Elige a qué cuenta entra el dinero.');
+  if (origen && origen === destino) return negTrError('Elige dos cuentas distintas.');
+  const moneda = negMonedaPayload('negtr', monto);
+  const anterior = id ? negMovCache.find(m => m.id === id) : null;
+  const errSaldo = origen ? negValidarSaldo(origen, monto, cuentaEsUSD(origen) ? moneda.monto_cuenta : null, anterior) : '';
+  if (errSaldo) return negTrError(errSaldo);
+
+  const payload = {
+    negocio_id: negocioActivo.id, tipo, fecha, monto,
+    categoria: NEG_TR_TEXTOS[tipo].titulo,
+    descripcion: nota, cliente: '', medio_pago: '',
+    cuenta_id: origen, cuenta_destino_id: destino, venta_id: null,
+    ...moneda
+  };
+  const { data, error } = id
+    ? await sb.from('negocio_movimientos').update(payload).eq('id', id).select()
+    : await sb.from('negocio_movimientos').insert([payload]).select();
+  if (error) {
+    const falta = /cuenta_id|cuenta_destino_id|monto_cuenta|tipo_check|violates check/i.test(error.message || '');
+    return negTrError(falta ? 'Falta preparar la base de datos para las cuentas del negocio (script 21).' : 'No se pudo guardar: ' + error.message);
+  }
+  // Retiro: en lo personal es un Ingreso enlazado al retiro
+  if (tipo === 'Retiro' && data?.[0]) {
+    const ingreso = {
+      tipo: 'Ingreso', clasificacion: 'Ingreso Variable', categoria: 'Retiro de mi negocio',
+      detalle_items: '', fecha, mes_fiscal: fecha.slice(0, 7), aplicar_presupuesto: false,
+      num_operacion: '', voucher_url: '', responsable: getActiveUserName(), origen: 'Movimiento',
+      monto, medio_pago: destino ? getCuentaNombre(destino) : 'Sin cuenta',
+      cuenta_id: destino, cuenta_destino_id: null,
+      nota: `Retiro de ${negocioActivo.nombre}${nota ? ` · ${nota}` : ''}`,
+      negocio_mov_id: data[0].id
+    };
+    const { data: existe } = id ? await sb.from('transacciones').select('id').eq('negocio_mov_id', id) : { data: [] };
+    const { error: e2 } = existe?.length
+      ? await sb.from('transacciones').update(ingreso).eq('negocio_mov_id', id)
+      : await sb.from('transacciones').insert([ingreso]);
+    if (e2) showNotifyModal('El retiro se guardó, pero no el ingreso personal: ' + e2.message, 'Error', 'error');
+    loadMonthTransactions();
+  }
+  closeModal('negtr-modal');
+  showToast(id ? 'Movimiento actualizado.' : tipo === 'Aporte' ? 'Aporte registrado.' : tipo === 'Retiro' ? 'Retiro registrado. Ya figura como ingreso en tus finanzas personales.' : 'Transferencia registrada.');
+  await Promise.all([loadNegocioMovimientos(), loadCuentas()]);
+});
