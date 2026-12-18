@@ -5,7 +5,7 @@
 //  - Datos de Supabase: nunca se guardan aquí (siempre van a la red).
 // Al cambiar la lista de archivos, sube el número de VERSION.
 // ============================================================================
-const VERSION = 'fv-2026121603';
+const VERSION = 'fv-2026121806p';
 const APP = [
   './',
   './index.html',
@@ -14,7 +14,9 @@ const APP = [
   './assets/css/styles.css',
   './assets/js/i18n.js',
   './assets/js/config.js',
-  './assets/js/app.js'
+  './assets/js/app.js',
+  './assets/img/icon-192.png',
+  './assets/img/badge-96.png'
 ];
 const CDN = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
@@ -79,4 +81,35 @@ self.addEventListener('fetch', (event) => {
       }
     })());
   }
+});
+
+// --- Avisos de pagos (notificaciones push) ---
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (_) { d = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'FinVault', {
+    body: d.body || '',
+    icon: './assets/img/icon-192.png',
+    badge: './assets/img/badge-96.png',
+    tag: d.tag || 'fv-aviso',
+    renotify: true,
+    data: { url: d.url || './index.html' }
+  }));
+});
+
+// Al tocar el aviso: abre FinVault (o lo trae al frente si ya estaba abierto)
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const destino = new URL(event.notification.data?.url || './index.html', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const ventanas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of ventanas) {
+      if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
+        await c.focus();
+        c.postMessage({ tipo: 'fv-abrir-modulo', modulo: 'resumen' });
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(destino);
+  })());
 });

@@ -384,3 +384,15 @@ html.light .fv-auth-intro a { color: #1D4ED8; }
   .fv-auth-titulo { font-size: 2.2rem; }
 }
 .fv-auth-legal { margin-top: 20px; }
+.fv-usd-box { border: 1px dashed #3B82F6; border-radius: 12px; padding: 10px 12px; background: rgba(59, 130, 246, 0.08); }
+
+/* Avisos de pagos: estado del dispositivo */
+.fv-avisos-estado { font-size: 12px; font-weight: 600; padding: 8px 10px; border-radius: 10px; background: rgba(148, 163, 184, 0.12); color: #CBD5E1; }
+.fv-avisos-estado[data-estado="si"] { background: rgba(59, 130, 246, 0.15); color: #93C5FD; }
+.fv-avisos-estado[data-estado="no"] { background: rgba(244, 63, 94, 0.12); color: #FDA4AF; }
+html.light .fv-avisos-estado { color: #334155; }
+html.light .fv-avisos-estado[data-estado="si"] { color: #1D4ED8; }
+html.light .fv-avisos-estado[data-estado="no"] { color: #BE123C; }
+
+/* Barra inferior oculta (Superadmin) */
+.fv-bnav.hidden { display: none !important; }

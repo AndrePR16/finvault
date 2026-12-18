@@ -7,15 +7,17 @@
   <title>FinVault • Gestión Financiera</title>
   <meta name="theme-color" content="#0F172A" />
   <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="assets/img/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121603" />
+  <link rel="stylesheet" href="assets/css/tailwind.css?v=2026121806p" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=2026121603" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=2026121806p" />
   <script>
     // Aplica el tema antes de pintar la página. Sin elección guardada, sigue al sistema (celular o navegador).
     (function () {
@@ -193,6 +195,35 @@
     </div>
   </div>
 
+  <!-- AVISOS DE PAGOS (notificaciones en el celular) -->
+  <div id="avisos-modal" class="fv-modal hidden">
+    <div class="fv-modal-box max-w-sm">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">🔔 Avisos de pagos</h3>
+        <button type="button" onclick="closeModal('avisos-modal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <p class="text-xs text-slate-400 mt-3">Te avisamos en este dispositivo cuando un pago recurrente, una cuota de deuda o el pago de una tarjeta está por vencer, aunque FinVault esté cerrado. El aviso llega cada mañana a las 8:00 a. m.</p>
+      <p id="avisos-estado" class="fv-avisos-estado mt-3"></p>
+      <p id="avisos-ios" class="hidden text-xs text-amber-300 mt-3">En iPhone, primero agrega FinVault a la pantalla de inicio (botón Compartir → «Agregar a inicio») y ábrelo desde ese icono. Luego vuelve aquí.</p>
+      <div class="mt-3">
+        <label class="fv-label" for="avisos-dias">Avisarme</label>
+        <select id="avisos-dias" class="fv-input">
+          <option value="0">Solo el mismo día del pago</option>
+          <option value="1">Un día antes y el mismo día</option>
+          <option value="3">Desde 3 días antes</option>
+        </select>
+      </div>
+      <p id="avisos-error" class="text-xs text-rose-400 hidden mt-3"></p>
+      <div class="flex flex-wrap justify-between gap-2 pt-3">
+        <div class="flex gap-2">
+          <button type="button" id="avisos-desactivar-btn" onclick="desactivarAvisos()" class="hidden px-3 py-2 rounded-lg text-xs text-rose-300 border border-rose-500/30 hover:bg-rose-500/15">Desactivar</button>
+          <button type="button" id="avisos-prueba-btn" onclick="probarAvisos()" class="hidden fv-btn-secondary">Enviar prueba</button>
+        </div>
+        <button type="button" id="avisos-activar-btn" onclick="activarAvisos()" class="fv-btn-blue px-4 ml-auto">Activar avisos</button>
+      </div>
+    </div>
+  </div>
+
   <!-- BLOQUEO CON PIN: pantalla de desbloqueo -->
   <div id="pin-lock" class="fv-lock hidden fixed inset-0 z-[9990] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pin-lock-titulo">
     <div class="w-full max-w-xs text-center space-y-5">
@@ -290,6 +321,8 @@
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 text-left">🔑 <span>Cambiar clave</span></button>
                 <button type="button" onclick="closeUserMenu(); openPinConfig()"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 text-left">🔒 <span>Bloqueo con PIN</span></button>
+                <button type="button" onclick="closeUserMenu(); openAvisosConfig()"
+                  class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 text-left">🔔 <span>Avisos de pagos</span></button>
                 <button type="button" onclick="closeUserMenu(); logout()"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 text-left">🚪 <span>Cerrar sesión</span></button>
               </div>
@@ -406,6 +439,10 @@
             <button type="button" onclick="openPinConfig()"
               class="col-span-2 order-last py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">
               🔒 Bloqueo con PIN
+            </button>
+            <button type="button" onclick="openAvisosConfig()"
+              class="col-span-2 order-last py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-medium border border-slate-700">
+              🔔 Avisos de pagos
             </button>
             <button type="button" onclick="logout()"
               class="py-2 rounded-lg bg-rose-500/15 text-rose-300 text-xs font-medium border border-rose-500/30">
@@ -1171,11 +1208,24 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="tx-monto">Monto (S/)</label>
-            <input type="number" step="0.01" min="0.01" id="tx-monto" required placeholder="0.00" class="fv-input" />
+            <input type="number" step="0.01" min="0.01" id="tx-monto" required placeholder="0.00" oninput="usdDesdeSoles('tx')" class="fv-input" />
           </div>
           <div>
             <label class="fv-label" for="tx-fecha">Fecha real egreso/ingreso</label>
             <input type="date" id="tx-fecha" required class="fv-input" />
+          </div>
+        </div>
+        <div id="tx-usd-box" class="hidden fv-usd-box space-y-2">
+          <p id="tx-usd-nota" class="text-[11px] text-slate-400"></p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="fv-label" for="tx-tc">Tipo de cambio</label>
+              <input type="number" step="0.0001" min="0.0001" id="tx-tc" oninput="usdDesdeSoles('tx')" class="fv-input" />
+            </div>
+            <div>
+              <label class="fv-label" for="tx-usd">Monto en US$</label>
+              <input type="number" step="0.01" min="0.01" id="tx-usd" oninput="tcDesdeUsd('tx')" class="fv-input" />
+            </div>
           </div>
         </div>
 
@@ -1677,6 +1727,13 @@
             <input type="color" id="cuenta-color" value="#10B981" class="fv-input h-[38px] p-1" />
           </div>
         </div>
+        <div>
+          <label class="fv-label" for="cuenta-moneda">Moneda de la cuenta</label>
+          <select id="cuenta-moneda" onchange="fvEtiquetasMonedaCuenta()" class="fv-input">
+            <option value="PEN">Soles (S/)</option>
+            <option value="USD">Dólares (US$)</option>
+          </select>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="cuenta-nombre">Nombre</label>
@@ -1700,7 +1757,7 @@
         <div id="cuenta-credito-fields" class="space-y-3">
           <div class="grid grid-cols-3 gap-3">
             <div>
-              <label class="fv-label" for="cuenta-limite">Límite (S/)</label>
+              <label class="fv-label" for="cuenta-limite" id="cuenta-limite-label">Límite (S/)</label>
               <input type="number" step="0.01" min="0" id="cuenta-limite" class="fv-input" />
             </div>
             <div>
@@ -1713,7 +1770,7 @@
             </div>
           </div>
           <div>
-            <label class="fv-label" for="cuenta-facturado">De ese monto, ¿cuánto ya está facturado y por pagar? (S/)</label>
+            <label class="fv-label" for="cuenta-facturado" id="cuenta-facturado-label">De ese monto, ¿cuánto ya está facturado y por pagar? (S/)</label>
             <input type="number" step="0.01" min="0" id="cuenta-facturado" value="0" class="fv-input" />
             <p class="text-[11px] text-slate-500 mt-1">Lo que aparece en tu último estado de cuenta y aún no pagas. Si todo lo que debes son compras hechas después del último cierre, déjalo en 0: se cobrará en el próximo cierre.</p>
           </div>
@@ -1743,21 +1800,34 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="tr-origen">Desde</label>
-            <select id="tr-origen" required class="fv-input cuenta-select"></select>
+            <select id="tr-origen" required onchange="actualizarBloqueUSD('tr')" class="fv-input cuenta-select"></select>
           </div>
           <div>
             <label class="fv-label" for="tr-destino">Hacia</label>
-            <select id="tr-destino" required class="fv-input cuenta-select"></select>
+            <select id="tr-destino" required onchange="actualizarBloqueUSD('tr')" class="fv-input cuenta-select"></select>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="fv-label" for="tr-monto">Monto (S/)</label>
-            <input type="number" step="0.01" min="0.01" id="tr-monto" required class="fv-input" />
+            <input type="number" step="0.01" min="0.01" id="tr-monto" required oninput="usdDesdeSoles('tr')" class="fv-input" />
           </div>
           <div>
             <label class="fv-label" for="tr-fecha">Fecha</label>
             <input type="date" id="tr-fecha" required class="fv-input" />
+          </div>
+        </div>
+        <div id="tr-usd-box" class="hidden fv-usd-box space-y-2">
+          <p id="tr-usd-nota" class="text-[11px] text-slate-400"></p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="fv-label" for="tr-tc">Tipo de cambio</label>
+              <input type="number" step="0.0001" min="0.0001" id="tr-tc" oninput="usdDesdeSoles('tr')" class="fv-input" />
+            </div>
+            <div>
+              <label class="fv-label" for="tr-usd">Monto en US$</label>
+              <input type="number" step="0.01" min="0.01" id="tr-usd" oninput="tcDesdeUsd('tr')" class="fv-input" />
+            </div>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
@@ -2145,10 +2215,10 @@
     </div>
   </div>
 
-  <script src="assets/js/i18n.js?v=2026121603"></script>
+  <script src="assets/js/i18n.js?v=2026121806p"></script>
   <script>fvIniciarTraduccion(); fvLlenarPreferencias();</script>
-  <script src="assets/js/config.js?v=2026121603"></script>
-  <script src="assets/js/app.js?v=2026121603"></script>
+  <script src="assets/js/config.js?v=2026121806p"></script>
+  <script src="assets/js/app.js?v=2026121806p"></script>
 </body>
 
 </html>

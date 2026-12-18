@@ -29,6 +29,9 @@ if (FV_ENTORNO === 'prod' && !FV_ENTORNOS.prod.url) {
 }
 
 const SUPABASE_URL = FV_ENTORNOS[FV_ENTORNO].url;
+// Clave pública para los avisos en el celular (push). La clave privada NO va aquí:
+// está solo en los secretos de Supabase (Edge Functions > Secrets).
+const FV_VAPID_PUBLICA = 'BLJd_H1M4sJYMr7pwvNNLkQQh8mHgdFWODTNaEvuydD-JcE-YgFyxW6YOmmZUYt9MT7IkzX5OZMa0c9jqDpUi5c';
 const SUPABASE_ANON_KEY = FV_ENTORNOS[FV_ENTORNO].key;
 
 // Etiqueta "DEV" en una esquina para saber que estás en la base de pruebas
