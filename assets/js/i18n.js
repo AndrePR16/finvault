@@ -1242,5 +1242,6 @@ fvAddPatterns([
   [/^No se pudo guardar: (.+)$/, 'Could not save: $1', 'Não foi possível salvar: $1'],
   [/^No se pudieron activar los avisos: (.+)$/, 'Could not turn on reminders: $1', 'Não foi possível ativar os avisos: $1'],
   [/^No se pudieron desactivar: (.+)$/, 'Could not turn off: $1', 'Não foi possível desativar: $1'],
+  [/^El envío falló: (.+)$/, 'Sending failed: $1', 'O envio falhou: $1'],
   [/^No se pudo enviar la prueba: (.+)$/, 'Could not send the test: $1', 'Não foi possível enviar o teste: $1']
 ]);

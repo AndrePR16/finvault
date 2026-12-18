@@ -36,6 +36,7 @@ create policy push_delete_propias on public.push_suscripciones
   for delete to authenticated using (user_id = auth.uid());
 
 grant select, insert, update, delete on public.push_suscripciones to authenticated;
+grant all on public.push_suscripciones to service_role;  -- la función avisos-pagos
 revoke all on public.push_suscripciones from anon;
 
 -- Si el mismo celular ya estaba registrado con otro usuario (cambió de cuenta),

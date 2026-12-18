@@ -5586,7 +5586,13 @@ async function probarAvisos() {
     if (error) {
       return avisosError('El servicio de avisos aún no está instalado o no respondió. Inténtalo más tarde.');
     }
-    if (!data?.enviados) return avisosError('No se encontró este dispositivo. Desactiva y vuelve a activar los avisos.');
+    if (!data?.enviados) {
+      const fallo = (data?.resultados || []).find(r => r !== 'ok');
+      if (data?.motivo === 'sin_suscripciones' || fallo === 'eliminada') {
+        return avisosError('No se encontró este dispositivo. Desactiva y vuelve a activar los avisos.');
+      }
+      return avisosError('El envío falló: ' + (data?.detalle || fallo || data?.error || 'sin detalle'));
+    }
     showToast('Aviso de prueba enviado. Debe llegar en unos segundos.');
   } catch (e) {
     avisosError('No se pudo enviar la prueba: ' + (e?.message || e));

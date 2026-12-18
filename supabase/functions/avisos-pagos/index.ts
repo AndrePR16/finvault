@@ -29,7 +29,7 @@ const TEXTOS: Record<string, Record<string, string>> = {
   es: {
     titulo: 'FinVault · Pagos próximos', hoy: 'Hoy', manana: 'Mañana', en: 'En {n} días',
     tarjeta: 'pago de tarjeta', y: 'y {n} más', prueba_t: 'FinVault · Aviso de prueba',
-    prueba_b: 'Los avisos de pagos están activados en este celular.',
+    prueba_b: 'Los avisos de pagos están activados en este dispositivo.',
   },
   en: {
     titulo: 'FinVault · Upcoming payments', hoy: 'Today', manana: 'Tomorrow', en: 'In {n} days',
@@ -144,7 +144,7 @@ async function enviar(sb: any, sus: any, mensaje: Record<string, string>) {
       return 'eliminada';
     }
     console.error('push error', err?.statusCode, err?.body || err?.message);
-    return 'error';
+    return `error ${err?.statusCode ?? ''} ${String(err?.body || err?.message || err).slice(0, 200)}`.trim();
   }
 }
 
@@ -167,7 +167,8 @@ Deno.serve(async (req) => {
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: u, error } = await sb.auth.getUser(token);
     if (error || !u?.user) return json({ error: 'Sesión no válida' }, 401);
-    const { data: subs } = await sb.from('push_suscripciones').select('*').eq('user_id', u.user.id);
+    const { data: subs, error: errSubs } = await sb.from('push_suscripciones').select('*').eq('user_id', u.user.id);
+    if (errSubs) return json({ enviados: 0, motivo: 'error_lectura', detalle: errSubs.message });
     if (!subs?.length) return json({ enviados: 0, motivo: 'sin_suscripciones' });
     const resultados = [];
     for (const s of subs) {
